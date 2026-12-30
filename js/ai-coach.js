@@ -1,6 +1,7 @@
 // Coach Knox, the real-AI version: a chat coach (Google Gemini, free key the player pastes once) that knows
 // the player's games, ratings, weak spots, lessons, past conversations and what's on screen right now.
 // Chess facts come from Stockfish and the review data passed in; the AI's job is to explain and coach, not to calculate.
+import { knox } from './knox.js';
 import * as store from './store.js';
 import { speak, hush, lastSaid } from './coach.js';
 import { weaknesses } from './home.js';
@@ -165,7 +166,7 @@ export function openChat(question) { openFn(question); }
 
 export function initChat(button, panel) {
   panel.innerHTML = `
-    <div class="chat-head"><span class="avatar sm"><img src="img/knight.svg" alt=""></span><b>Coach Knox</b><small class="chat-sub">knows your games</small><button class="c-close ib" title="Close" aria-label="Close chat">${icon('close')}</button></div>
+    <div class="chat-head"><span class="avatar sm">${knox()}</span><b>Coach Knox</b><small class="chat-sub">knows your games</small><button class="c-close ib" title="Close" aria-label="Close chat">${icon('close')}</button></div>
     <div class="chat-log" aria-live="polite"></div>
     <div class="chat-chips"></div>
     <form class="chat-form"><input name="q" placeholder="Ask your coach anything…" autocomplete="off" maxlength="600" aria-label="Your question"><button class="primary" aria-label="Send">${icon('send')}</button></form>

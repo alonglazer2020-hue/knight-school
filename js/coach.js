@@ -3,9 +3,10 @@ import * as store from './store.js';
 import { AI_VOICES, ensureVoice, synth, dropPiper } from './voice-ai.js';
 import { KOKORO_VOICES, ensureKokoro, synthKokoro, dropKokoro } from './voice-kokoro.js';
 import { icon } from './icons.js';
+import { knox } from './knox.js';
 
 let box = null;
-let lastText = '';
+let lastText = '', lastSpoken = '';
 const DEFAULT_VOICE = 'auto';
 if (!store.get('voiceV2', false)) { store.set('voiceName', DEFAULT_VOICE); store.set('voiceV2', true); } // one-time move to the natural voices
 if (!store.get('voiceV3', false)) { // the old default becomes Auto: phones were too slow for the natural voice
@@ -24,9 +25,9 @@ const PIECE = { K: 'king', Q: 'queen', R: 'rook', B: 'bishop', N: 'knight' };
 export function coachBox() {
   const el = document.createElement('div');
   el.className = 'coach';
-  el.innerHTML = `<div class="avatar" title="Coach Knox"><img src="img/knight.svg" alt=""></div>
-    <div class="bubble"><b class="who">Coach Knox</b><span class="text"></span><small class="vstatus"></small><button class="replay" title="Say it again" aria-label="Say it again">${icon('replay')}</button></div>`;
-  el.querySelector('.replay').onclick = () => speak(lastText);
+  el.innerHTML = `<div class="avatar" title="Coach Knox">${knox()}</div>
+    <div class="bubble"><b class="who">Coach Knox</b><div class="head" hidden></div><span class="text"></span><small class="vstatus"></small><button class="replay" title="Say it again" aria-label="Say it again">${icon('replay')}</button></div>`;
+  el.querySelector('.replay').onclick = () => speak(lastSpoken);
   box = el;
   return el;
 }
@@ -35,16 +36,26 @@ const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&
 
 export const lastSaid = () => lastText;
 
-// quiet: show the words without saying them (the coach already said this line)
-export function say(text, mood = '', { quiet = false } = {}) {
+// moods: happy, sad, wow, think. quiet: show the words without saying them (the coach already said this line).
+// head: { html, text } = a headline above the words ("Nxe5 is brilliant"); its text is spoken first.
+export function say(text, mood = '', { quiet = false, head = null } = {}) {
   lastText = text;
+  lastSpoken = head ? `${head.text} ${text}` : text;
   if (!box) return;
   box.querySelector('.text').innerHTML = esc(text).replace(SAN_RE, '<b>$&</b>');
+  const h = box.querySelector('.head');
+  h.hidden = !head;
+  h.innerHTML = head?.html ?? '';
   box.dataset.mood = '';
   void box.offsetWidth; // restart the mood animation
   box.dataset.mood = mood;
-  if (!quiet) speak(text);
+  talking(false);
+  if (quiet) return;
+  speak(lastSpoken);
+  if (!settings.voice) { talking(true); mimeT = setTimeout(talking, Math.min(2500, text.length * 35), false); } // voice off: he still moves his lips for a moment
 }
+let mimeT = 0;
+function talking(on) { clearTimeout(mimeT); box?.classList.toggle('talking', on); }
 
 // "Nxe5+" -> "knight takes e5, check" so the voice reads moves like a human.
 export function spoken(text) {
@@ -118,6 +129,8 @@ function speakBrowser(text) {
   const v = currentVoice();
   if (v) { u.voice = v; u.lang = v.lang; }
   u.rate = settings.rate;
+  u.onstart = () => talking(true);
+  u.onend = u.onerror = () => talking(false);
   speechSynthesis.speak(u);
 }
 
@@ -179,10 +192,10 @@ function play(blob, my) {
     const url = URL.createObjectURL(blob);
     audio.src = url;
     audio.playbackRate = settings.rate;
-    const done = () => { URL.revokeObjectURL(url); audio.onended = audio.onpause = null; resolve(); };
+    const done = () => { talking(false); URL.revokeObjectURL(url); audio.onended = audio.onpause = null; resolve(); };
     audio.onended = done;
     audio.onpause = done;
-    audio.play().catch(done);
+    audio.play().then(() => my === token && talking(true)).catch(done);
   });
 }
 
@@ -251,6 +264,11 @@ const fx = {
   end: () => { move(); [523, 659, 784].forEach((f, i) => tone(f, 0.05 + i * 0.02, 0.6, 'triangle', 0.1)); },
   correct: () => [659, 880, 1319].forEach((f, i) => tone(f, i * 0.07, 0.22)),
   wrong: () => { tone(220, 0, 0.16, 'square', 0.07); tone(165, 0.13, 0.22, 'square', 0.07); },
+  // review: a sound for each kind of move
+  brilliant: () => [784, 1047, 1319, 1568, 2093].forEach((f, i) => tone(f, 0.05 + i * 0.06, 0.5, 'triangle', 0.12)),
+  great: () => [784, 1175].forEach((f, i) => tone(f, 0.05 + i * 0.09, 0.4, 'triangle', 0.12)),
+  blunder: () => { tone(196, 0.05, 0.25, 'sawtooth', 0.06); tone(147, 0.2, 0.45, 'sawtooth', 0.06); },
+  mistake: () => { tone(262, 0.05, 0.18, 'triangle', 0.12); tone(220, 0.18, 0.28, 'triangle', 0.12); },
   win: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, i * 0.1, 0.35, 'triangle', 0.14)),
 };
 export const sfx = new Proxy(fx, { get: (o, k) => () => { if (settings.sound) try { o[k](); } catch { /* audio unavailable */ } } });

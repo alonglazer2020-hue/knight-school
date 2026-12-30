@@ -32,6 +32,9 @@ export class Board {
       draggable: { showGhost: true },
       drawable: { enabled: true, visible: true },
     });
+    // chessground remembers where the board is; text above it can push it down without a resize, so measure again before each tap
+    this.remeasure = () => this.cg.state.dom.bounds.clear();
+    el.addEventListener('pointerdown', this.remeasure, true);
   }
 
   load(fen, { orientation, lastMove, interactive = true } = {}) {
@@ -39,6 +42,7 @@ export class Board {
     this.interactive = interactive;
     this.lastMove = lastMove;
     if (orientation) this.cg.set({ orientation });
+    this.remeasure(); // it may have been hidden until now
     this.sync();
   }
 

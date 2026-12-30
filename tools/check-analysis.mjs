@@ -4,14 +4,14 @@ import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
-import { parseGame, buildReview, terminalEval, materialOf, phaseGrades, gameRating, CLASSES } from '../js/analysis.js';
+import { parseGame, buildReview, evaluateGame, sacrifice, materialOf, phaseGrades, gameRating, CLASSES } from '../js/analysis.js';
 
 const sf = spawn(process.execPath, [fileURLToPath(new URL('../vendor/stockfish.js', import.meta.url))]);
 let buf = '', waiter = null;
 sf.stdout.on('data', d => { buf += d; const i = buf.lastIndexOf('bestmove'); if (waiter && i >= 0 && buf.indexOf('\n', i) >= 0) { const b = buf; buf = ''; waiter(b); } });
 sf.stdin.write('setoption name MultiPV value 2\n');
 // Same parsing as js/engine.js, reading stdout instead of worker messages.
-function analyse(fen) {
+function analyse(fen, { depth, ms = 0 }) {
   return new Promise(res => {
     waiter = out => {
       const lines = [];
@@ -26,15 +26,14 @@ function analyse(fen) {
       const best = out.match(/bestmove (\S+)/)[1];
       res({ best: best === '(none)' ? null : best, lines: lines.filter(Boolean) });
     };
-    sf.stdin.write(`position fen ${fen}\ngo depth 14\n`);
+    sf.stdin.write(`position fen ${fen}\ngo depth ${depth}${ms ? ` movetime ${ms}` : ''}\n`);
   });
 }
 const openings = JSON.parse(readFileSync(new URL('../vendor/openings.json', import.meta.url)));
 
 async function run(pgn, myColor) {
   const g = parseGame(pgn);
-  const evals = [];
-  for (const f of g.fens) evals.push(terminalEval(f) ?? await analyse(f));
+  const evals = await evaluateGame(g, async (fens, opts, each) => { for (const [k, f] of fens.entries()) each(k, await analyse(f, opts)); return true; });
   return { ...buildReview(g, evals, myColor, openings), fens: g.fens };
 }
 
@@ -60,6 +59,24 @@ const q = r2.plies.find(p => p.san === 'Qxe5+');
 console.log(q.cls, q.tag, q.note);
 assert.equal(q.cls, 'blunder');
 assert.equal(q.tag, 'hung');
+
+// Morphy's Opera Game: the sacrifices are brilliant, a winning combination is never a blunder, a trade isn't "hanging" a piece.
+const show = r => r.plies.forEach((p, i) => console.log(i, p.san.padEnd(6), p.cls.padEnd(10), p.tag ?? '', '|', p.note, '//', p.fix));
+const r3 = await run('1. e4 e5 2. Nf3 d6 3. d4 Bg4 4. dxe5 Bxf3 5. Qxf3 dxe5 6. Bc4 Nf6 7. Qb3 Qe7 8. Nc3 c6 9. Bg5 b5 10. Nxb5 cxb5 11. Bxb5+ Nbd7 12. O-O-O Rd8 13. Rxd7 Rxd7 14. Rd1 Qe6 15. Bxd7+ Nxd7 16. Qb8+ Nxb8 17. Rd8# 1-0', 'w');
+show(r3);
+const at = (r, i, san) => { assert.equal(r.plies[i].san, san); return r.plies[i]; };
+assert.equal(at(r3, 18, 'Nxb5').cls, 'brilliant');
+assert.equal(at(r3, 30, 'Qb8+').cls, 'brilliant');
+assert.ok(!['mistake', 'blunder', 'miss'].includes(at(r3, 28, 'Bxd7+').cls), 'Bxd7+ wins');
+assert.doesNotMatch(at(r3, 7, 'Bxf3').note, /hang|takes your|takes their/, 'Bxf3 is a trade');
+assert.ok(r3.accuracy.w > r3.accuracy.b);
+for (const p of r3.plies.filter(p => p.fix && p.tag)) assert.ok(!p.note.includes(p.bestSan), `${p.san}: the note gives away ${p.bestSan}`);
+
+// Legal's mate gives up the queen by moving another piece; an even trade or a queen that was already hanging is no sacrifice.
+const lastOf = pgn => parseGame(pgn).moves.at(-1);
+assert.equal(sacrifice(lastOf('1. e4 e5 2. Nf3 d6 3. Bc4 Bg4 4. Nc3 g6 5. Nxe5'))?.type, 'q');
+assert.equal(sacrifice(lastOf('1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Bxc6')), null);
+assert.equal(sacrifice(lastOf('1. e4 e5 2. Nf3 Nc6 3. Bc4 Nf6 4. Ng5')), null);
 
 // Overview numbers: material count, phase grades, game rating.
 assert.deepEqual(materialOf('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'), { diff: 0, pieces: 62 });

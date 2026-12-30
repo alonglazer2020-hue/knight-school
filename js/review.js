@@ -1,20 +1,20 @@
 // Game Review: import from chess.com / Lichess / PGN, analyse with Stockfish, and walk through it with the coach.
-import { Board, arrow, uciOf } from './board.js';
+import { Board, arrow, circle, uciOf } from './board.js';
 import { coachBox, say, sfx, hush, prepare } from './coach.js';
-import { analyse, winPct } from './engine.js';
-import { parseGame, buildReview, terminalEval, CLASSES, BAD, materialOf, phaseGrades, gameRating, PHASES } from './analysis.js';
+import { analyse, analyseMany, winPct } from './engine.js';
+import { parseGame, buildReview, evaluateGame, CLASSES, BAD, materialOf, phaseGrades, gameRating, PHASES } from './analysis.js';
 import { Chess } from '../vendor/chess.js';
 import * as store from './store.js';
 import { setPage, openChat, sanLine } from './ai-coach.js';
 import { bumpToday } from './levels.js';
 import { account, games as ccGames, pgnOf } from './chesscom.js';
 import { icon, iconPaths } from './icons.js';
+import { WEAK } from './home.js';
 
 const badge = c => `<i class="sym" style="background:${c.color};color:${c.ink}">${c.icon ? icon(c.icon) : c.sym}</i>`;
 
-const DEPTH = 14;
 const MAX_SAVED = 30;
-const RV = 2; // review format: 2 = notes explain why + the line after each move
+const RV = 3; // review format: 3 = deeper check of key moments, note (why) and fix (the better move) kept apart
 let pending = null; // game picked from the list, waiting to be analysed
 let openingsP = null;
 const openings = () => (openingsP ??= fetch('vendor/openings.json').then(r => r.json()).catch(() => ({})));
@@ -65,6 +65,12 @@ export async function reviewChesscom(key) {
   const h = k => pgn.match(new RegExp('\\[' + k + ' "([^"]*)"\\]'))?.[1];
   openGame({ key, pgn, white: h('White'), black: h('Black'), wr: +h('WhiteElo') || undefined, br: +h('BlackElo') || undefined, myColor: g.c, date: g.t });
 }
+
+// The graph of White's winning chances; used live while analysing (positions not checked yet are skipped).
+const graphArea = (evals, n) => {
+  const pts = Array.from({ length: n + 1 }, (_, i) => (evals[i] ? `L${i} ${100 - winPct(evals[i])}` : '')).filter(Boolean);
+  return `<rect width="${n}" height="100" class="gbg"/><path class="garea" d="M0 100 ${pts.join(' ')} V100 Z"/><line x1="0" x2="${n}" y1="50" y2="50" class="gmid"/>`;
+};
 
 // Used by the Coach page's one-click button.
 export async function reviewLatest() {
@@ -179,27 +185,46 @@ export async function reviewGame(view, key) {
   if (!pending || pending.key !== key) { location.hash = '#/review'; return; }
   const g = pending;
 
-  view.innerHTML = `<div class="play"><div class="boardcol"><div class="board"></div></div>
-    <aside class="side"><h2>Analyzing...</h2><div class="coachslot"></div>
-    <div class="progress"><div></div></div><p class="sub ptext"></p></aside></div>`;
+  view.innerHTML = `<div class="play review analysing"><div class="boardcol"><div class="evalwrap"><div class="evalbar"><div class="fill"></div></div><div class="board"></div></div></div>
+    <aside class="side"><div class="coachslot"></div><svg class="graph" preserveAspectRatio="none"></svg>
+    <div class="progress"><div></div></div><p class="sub ptext" role="status"></p></aside></div>`;
   const $ = s => view.querySelector(s);
   $('.coachslot').append(coachBox());
   const board = new Board($('.board'));
   let game;
   try { game = parseGame(g.pgn); } catch { say("I couldn't read that game's moves."); return; }
-  const myColor = g.myColor ?? myColorIn(g);
+  const myColor = g.myColor ?? myColorIn(g), n = game.moves.length;
   board.load(game.fens[0], { orientation: myColor === 'w' ? 'white' : 'black', interactive: false });
-  say(`Let me analyze this game with Stockfish. I'm checking all ${game.moves.length} moves, it takes about a minute.`);
+  $('.evalbar').classList.toggle('flipped', myColor === 'b');
+  $('.graph').setAttribute('viewBox', `0 0 ${n} 100`);
+  say("Ooh, a new game! Give me a few seconds, I'm checking every move.", 'think');
 
-  const evals = [];
-  for (let i = 0; i < game.fens.length; i++) {
-    const r = terminalEval(game.fens[i]) ?? await analyse(game.fens[i], { depth: DEPTH, multipv: 2 });
-    if (!r || !view.isConnected) return; // user left the page
-    evals.push(r);
+  // Live preview: the board and the graph follow the engine, and the coach reacts when something big happens.
+  let at = -1, spoke = performance.now(), deep = false;
+  const onEach = (evals, share, second) => {
+    if (!view.isConnected) return;
+    $('.progress div').style.width = `${100 * share}%`;
+    $('.graph').innerHTML = graphArea(evals.map(e => e?.lines[0]), n);
+    if (second) {
+      $('.ptext').textContent = 'Taking a closer look at the big moments';
+      if (!deep) { deep = true; say("I've seen it all. Now let me look deeper at the big moments.", 'think', { quiet: true }); }
+      return;
+    }
+    let i = at; while (i < n && evals[i + 1]) i++; // as far as everything is checked
+    if (i === at) return;
+    const before = at < 0 ? 50 : winPct(evals[at].lines[0]), now = winPct(evals[i].lines[0]);
+    at = i;
     if (i > 0) board.load(game.fens[i], { interactive: false, lastMove: [game.moves[i - 1].from, game.moves[i - 1].to] });
-    $('.progress div').style.width = `${(100 * (i + 1)) / game.fens.length}%`;
-    $('.ptext').textContent = `Move ${Math.ceil(i / 2)} of ${Math.ceil(game.moves.length / 2)}`;
-  }
+    $('.fill').style.height = `${now}%`;
+    $('.ptext').textContent = `Move ${Math.ceil(i / 2)} of ${Math.ceil(n / 2)}`;
+    if (Math.abs(now - before) >= 20 && performance.now() - spoke > 2200) {
+      spoke = performance.now();
+      say(`Whoa, something happened around move ${Math.ceil(i / 2)}! We'll talk about that.`, 'wow', { quiet: true });
+    }
+  };
+  let evals;
+  try { evals = await evaluateGame(game, analyseMany, onEach); } catch (e) { console.error(e); return say('My chess engine stopped working. Close other tabs, reload the page and try again.', 'sad'); }
+  if (!evals || !view.isConnected) return; // user left the page
   const rv = buildReview(game, evals, myColor, await openings());
   const R = {
     v: RV, key, myColor, white: g.white, black: g.black, wr: g.wr, br: g.br, result: resultOf(g.pgn), date: g.date ?? Date.now(),
@@ -242,44 +267,46 @@ function saveReview(R) {
 
 // ---- Coach Knox's reactions (picked by move number, so a move always gets the same line and its voice can be prepared) ----
 const REACT = {
-  brilliant: ['WOW.', 'Are you serious? That is brilliant!', 'Now that is a beautiful move.'],
-  great: ['What a find!', 'Great eye!', 'The only move, and you found it!'],
-  best: ['Nice!', 'Clean.', 'Exactly right.'],
-  excellent: ['Good stuff.', 'Solid.'],
-  blunder: ['Oof.', 'Ouch.', 'Oh no.'],
-  mistake: ['Hmm.', 'Not quite.', 'Careful here.'],
-  miss: ['So close!', 'There was something here!'],
-  inaccuracy: ['Slightly off.', 'Close, but not the best.'],
+  brilliant: ['WOW!', 'Are you serious?!', 'Stop it. That is beautiful!', 'Frame this one!'],
+  great: ['What a find!', 'Great eye!', 'You saw it!', "That's the one!"],
+  best: ['Nice!', 'Clean.', 'Yes!', 'Love it.'],
+  excellent: ['Good stuff.', 'Solid.', 'Nice.'],
+  blunder: ['Oof.', 'Ouch.', 'Oh no, no, no.', 'My heart!'],
+  mistake: ['Hmm.', 'Not quite.', 'Careful!', 'Ah, wait.'],
+  miss: ['So close!', 'You had them!', 'Aw, you let them go.'],
+  inaccuracy: ['Meh.', 'A bit off.', 'Could be better.'],
 };
 const THEIRS = {
-  brilliant: ['Wow, your opponent found a brilliant one.'],
-  great: ['Strong move by your opponent.', 'Your opponent found a great move.'],
-  blunder: ['Your opponent just blundered!', 'Big slip from your opponent!'],
-  mistake: ['Your opponent went wrong here.'],
+  brilliant: ['Okay, wow. Respect.'],
+  great: ['Good move by them.', 'They found it.'],
+  blunder: ['Ooh, they messed up!', 'Gift time!', 'Look at this!'],
+  mistake: ['They slipped here.', 'Your chance!'],
 };
+const VERDICT = {
+  brilliant: 'is brilliant!', great: 'is a great move!', best: 'is the best move.', excellent: 'is excellent.', good: 'is good.', book: 'is a book move.',
+  inaccuracy: 'is an inaccuracy.', mistake: 'is a mistake.', miss: 'is a miss.', blunder: 'is a blunder.',
+};
+const TRY = ['mistake', 'miss', 'blunder']; // yours get a "find the better move" before the answer is shown
+const resOf = R => (R.result === '1/2-1/2' ? 'D' : R.result === '*' ? '' : R.result === (R.myColor === 'w' ? '1-0' : '0-1') ? 'W' : 'L');
 
-function summaryText(R) {
-  const me = R.myColor, c = R.counts[me];
-  const acc = Math.round(R.accuracy[me]), oacc = Math.round(R.accuracy[me === 'w' ? 'b' : 'w']);
-  const res = R.result === '1/2-1/2' ? 'D' : R.result === (me === 'w' ? '1-0' : '0-1') ? 'W' : R.result === '*' ? '' : 'L';
-  const gr = gameRating(R.accuracy[me], me === 'w' ? R.wr : R.br);
-  let s = { W: 'GG, you won! ', L: "Tough one, but there's a lot to learn here. ", D: 'A draw. ' }[res] ?? '';
-  s += `You played with ${acc}% accuracy, your opponent ${oacc}%.${gr ? ` That's like a ${gr} player today.` : ''}`;
-  if (R.opening) s += ` The opening was the ${R.opening.slice(4)}.`;
-  const bl = c.blunder ?? 0, mi = (c.mistake ?? 0) + (c.miss ?? 0), gm = (c.great ?? 0) + (c.brilliant ?? 0);
-  if (bl) s += ` You made ${bl} blunder${bl > 1 ? 's' : ''}${mi ? ` and ${mi} mistake${mi > 1 ? 's' : ''}` : ''}.`;
-  else if (mi) s += ` No blunders, nice! But ${mi} mistake${mi > 1 ? 's' : ''}.`;
-  else s += ' No blunders and no mistakes. Super clean game!';
-  if (gm) s += ` And you found ${gm} great move${gm > 1 ? 's' : ''}!`;
-  s += bl + mi ? ' Press "Start review" and let\'s learn from them.' : ' Press "Start review" to see the key moves.';
-  return s;
+function summary(R) {
+  const c = R.counts[R.myColor], res = resOf(R), br = c.brilliant ?? 0, bad = (c.blunder ?? 0) + (c.mistake ?? 0) + (c.miss ?? 0);
+  const title = { W: 'You won!', L: 'Tough one.', D: "It's a draw." }[res] ?? 'Game over.';
+  const worst = R.plies.reduce((k, p, i) => (p.color === R.myColor && p.loss > (R.plies[k]?.loss ?? 9) ? i : k), -1);
+  const text = [
+    br ? `And you played ${br > 1 ? br + ' brilliant moves' : 'a brilliant move'}! I need to show you that.` : c.great ? `You found ${c.great > 1 ? c.great + ' great moves' : 'a great move'}.` : '',
+    worst >= 0 ? `${res === 'L' ? 'The game turned on' : 'Your shakiest moment was'} move ${Math.floor(worst / 2) + 1}.` : 'No real mistakes from you. Super clean!',
+    bad ? "Let's go fix it." : "Let's look at the highlights.",
+  ].filter(Boolean).join(' ');
+  return { head: { html: title, text: title }, text, mood: res === 'W' || br ? 'happy' : res === 'L' ? 'sad' : '' };
 }
 
 function renderReview(view, R, fresh = false) {
-  const N = R.plies.length;
+  const N = R.plies.length, me = R.myColor, flipped = me === 'b';
   const nameOf = c => (c === 'w' ? R.white : R.black), ratingOf = c => (c === 'w' ? R.wr : R.br);
-  const grades = phaseGrades(R);
-  const flipped = R.myColor === 'b';
+  const grades = phaseGrades(R), both = f => ['w', 'b'].map(f);
+  const row = (label, w, mid, b, cls = '') => `<tr class="${cls}"><td>${label}</td><td>${w}</td><td>${mid}</td><td>${b}</td></tr>`;
+  const always = ['brilliant', 'great', 'best', ...TRY];
   view.innerHTML = `<div class="play review">
     <div class="boardcol">
       <div class="pbar top"></div>
@@ -288,112 +315,150 @@ function renderReview(view, R, fresh = false) {
       <div class="nav"><button data-n="first" aria-label="First move">${icon('first')}</button><button data-n="prev" aria-label="Previous move">${icon('prev')}</button><button data-n="next" aria-label="Next move">${icon('next')}</button><button data-n="last" aria-label="Last move">${icon('last')}</button></div>
     </div>
     <aside class="side">
-      <div class="crumb"><a href="#/review">${icon('back')} Games</a></div>
+      <div class="crumb"><a href="#/review">${icon('back')} Games</a><span class="fixed m"></span></div>
       <div class="coachslot"></div>
-      <button class="b-next primary bignext"></button>
-      <div class="btns"><button class="b-punish primary">${icon('target')} Punish it</button><button class="b-retry">${icon('retry')} Retry move</button><button class="b-line">${icon('eye')} <span>Show best line</span></button><button class="b-why">${icon('target')} <span>Show why</span></button><button class="b-ask">${icon('chat')} Ask coach</button></div>
       <svg class="graph" viewBox="0 0 ${Math.max(N, 1)} 100" preserveAspectRatio="none"></svg>
       <table class="tally overview">
-        <tr><th></th>${['w', 'b'].map(c => `<th><i class="dot ${c}"></i>${esc(nameOf(c))}<small>${ratingOf(c) ?? ''}</small></th>`).join('')}</tr>
-        <tr class="bigrow"><td>Accuracy</td>${['w', 'b'].map(c => `<td>${Math.round(R.accuracy[c])}</td>`).join('')}</tr>
-        <tr class="bigrow"><td>Game rating</td>${['w', 'b'].map(c => `<td>${gameRating(R.accuracy[c], ratingOf(c)) ?? '–'}</td>`).join('')}</tr>
-        ${PHASES.map(ph => `<tr class="${ph === 'opening' ? 'gap' : ''}"><td>${ph[0].toUpperCase() + ph.slice(1)}</td>${['w', 'b'].map(c => `<td>${grades[c][ph] ? badge(CLASSES[grades[c][ph]]) : '–'}</td>`).join('')}</tr>`).join('')}
-        ${Object.entries(CLASSES).map(([k, c], n) => `<tr class="${n ? '' : 'gap'}"><td>${badge(c)}${c.label}</td><td>${R.counts.w[k] ?? 0}</td><td>${R.counts.b[k] ?? 0}</td></tr>`).join('')}
+        <tr><th></th>${both(c => `<th>${esc(nameOf(c))}<small>${ratingOf(c) ?? ''}</small></th>`).join('<th></th>')}</tr>
+        ${row('Accuracy', ...both(c => `<span class="accbox ${c}" data-to="${R.accuracy[c].toFixed(1)}">${R.accuracy[c].toFixed(1)}</span>`).flatMap((x, i) => (i ? ['', x] : [x])), 'bigrow')}
+        ${Object.entries(CLASSES).filter(([k]) => always.includes(k) || R.counts.w[k] || R.counts.b[k]).map(([k, c]) => row(c.label, `<b style="color:${c.color}">${R.counts.w[k] ?? 0}</b>`, badge(c), `<b style="color:${c.color}">${R.counts.b[k] ?? 0}</b>`)).join('')}
+        ${ratingOf('w') || ratingOf('b') ? row('Game rating', gameRating(R.accuracy.w, R.wr) ?? '–', '', gameRating(R.accuracy.b, R.br) ?? '–', 'bigrow gap') : ''}
+        ${PHASES.map((ph, n) => row(ph[0].toUpperCase() + ph.slice(1), grades.w[ph] ? badge(CLASSES[grades.w[ph]]) : '–', '', grades.b[ph] ? badge(CLASSES[grades.b[ph]]) : '–', n ? '' : 'gap')).join('')}
       </table>
       <div class="moves"></div>
+      <div class="wrapup"></div>
+      <div class="actions"><div class="btns"><button class="b-retry"></button><button class="b-line">${icon('star')} <span></span></button><button class="b-why">${icon('eye')} <span></span></button><button class="b-ask">${icon('chat')} Ask</button></div>
+        <button class="b-next primary bignext"></button></div>
     </aside></div>`;
-  const $ = s => view.querySelector(s);
+  const $ = s => view.querySelector(s), root = $('.review');
   $('.coachslot').append(coachBox());
-  const board = new Board($('.board'), { onMove: retryMove });
-  let idx = -1, retrying = false, run = 0, line = false; // run: bumped to stop any move animation in progress
-  const KEY = ['blunder', 'mistake', 'miss', 'brilliant', 'great'];
-  const isKey = i => { // your key moves, plus your opponent's brilliant/great moves and blunders
+  const board = new Board($('.board'), { onMove: tryMove });
+  let idx = -1, run = 0, line = '', done = false; // run: bumped to stop any move animation in progress; line: which line is playing ('best' | 'why')
+  let trying = -1, tries = 0; // the move being replayed: your own (Retry) or your answer to their blunder (Punish it)
+  const solved = new Set(), shown = new Set(); // your mistakes: fixed on the board / answer already seen
+  const lastBook = R.plies.reduce((k, p, i) => (p.cls === 'book' ? i : k), -1);
+  const mineBad = i => R.plies[i]?.color === me && TRY.includes(R.plies[i].cls) && !!R.plies[i].best;
+  const toFix = R.plies.map((p, i) => i).filter(mineBad);
+  const isKey = i => { // where Next stops: the end of the opening, your key moves, and the opponent's brilliant/great moves and blunders
     const p = R.plies[i];
-    return p.color === R.myColor ? KEY.includes(p.cls) : ['brilliant', 'great', 'blunder'].includes(p.cls);
+    return (i === lastBook && i > 0) || (p.color === me ? ['brilliant', 'great', ...TRY] : ['brilliant', 'great', 'blunder']).includes(p.cls);
   };
   const nextKey = () => { for (let j = idx + 1; j < N; j++) if (isKey(j)) return j; return N - 1; }; // else the last move
   const wait = ms => new Promise(r => setTimeout(r, ms));
   const jump = (i, speak = true) => { run++; go(i, speak); };
+  const lastMoveAt = i => (i >= 0 ? [R.moves[i].from, R.moves[i].to] : undefined);
 
   // move list
   $('.moves').innerHTML = R.plies.map((p, i) => `${i % 2 === 0 ? `<span class="num">${i / 2 + 1}.</span>` : ''}
     <button class="mv" data-i="${i}">${badge(CLASSES[p.cls])}${esc(p.san)}</button>`).join('');
   $('.moves').onclick = e => { const b = e.target.closest('.mv'); if (b) jump(+b.dataset.i); };
 
-  // eval graph (white's win chance)
-  const wps = R.evals.map(e => winPct(e));
-  $('.graph').innerHTML = `<rect width="${N}" height="100" class="gbg"/>
-    <path class="garea" d="M0 100 ${wps.map((w, i) => `L${(i * N) / Math.max(wps.length - 1, 1)} ${100 - w}`).join(' ')} L${N} 100 Z"/>
-    <line x1="0" x2="${N}" y1="50" y2="50" class="gmid"/>
-    ${R.plies.map((p, i) => ['blunder', 'mistake', 'miss', 'brilliant', 'great'].includes(p.cls)
-      ? `<line x1="${i + 1}" x2="${i + 1}" y1="0" y2="100" stroke="${CLASSES[p.cls].mark ?? CLASSES[p.cls].color}" stroke-width="${Math.max(N / 200, 0.25)}" opacity=".9"/>` : '').join('')}
-    <line class="gcur" x1="0" x2="0" y1="0" y2="100"/>`;
+  // eval graph (white's win chance) with a dot on every key move
+  $('.graph').innerHTML = graphArea(R.evals, N) + R.plies.map((p, i) => [...TRY, 'brilliant', 'great'].includes(p.cls)
+    ? `<line x1="${i + 1}" x2="${i + 1}" y1="${100 - winPct(R.evals[i + 1])}" y2="${100 - winPct(R.evals[i + 1])}" class="gdot" stroke="${CLASSES[p.cls].color}"/>` : '').join('')
+    + '<line class="gcur" x1="0" x2="0" y1="0" y2="100"/>';
   $('.graph').onclick = e => { const r = e.currentTarget.getBoundingClientRect(); jump(Math.round(((e.clientX - r.left) / r.width) * N) - 1); };
+
+  const hidden = i => mineBad(i) && !solved.has(i) && !shown.has(i); // your mistake, and you haven't seen the answer yet
+  const hasBetter = p => p && p.best && p.uci !== p.best && !['book', 'best', 'brilliant', 'great'].includes(p.cls);
+  // only when their slip really hands you something: at least 60% winning chances on your reply
+  const canPunish = i => R.plies[i]?.color !== me && ['blunder', 'mistake'].includes(R.plies[i]?.cls) && R.plies[i + 1]?.best && R.plies[i + 1].wpBefore >= 60;
 
   function shapesFor(i) {
     if (i < 0) return [];
-    const p = R.plies[i], c = CLASSES[p.cls], m = R.moves[i];
-    const s = [{ orig: m.to, customSvg: { html: `<circle cx="82" cy="18" r="16" fill="${c.color}" stroke="#fff" stroke-width="2.5"/>${c.icon
+    const p = R.plies[i], c = CLASSES[p.cls];
+    const s = [{ orig: R.moves[i].to, customSvg: { html: `<g class="clssize"><g class="clsbadge"><circle cx="82" cy="18" r="19" fill="${c.color}" stroke="#fff" stroke-width="2.5"/>${c.icon
       ? `<g transform="translate(70.5 6.5) scale(.96)" fill="none" stroke="${c.ink}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">${iconPaths(c.icon)}</g>`
-      : `<text x="82" y="24.5" font-size="${c.sym.length > 1 ? 16 : 20}" font-weight="800" text-anchor="middle" fill="${c.ink}" font-family="Archivo, sans-serif">${c.sym}</text>`}` } }];
-    if (hasBetter(p)) s.push(arrow(p.best, 'green'));
+      : `<text x="82" y="25" font-size="${c.sym.length > 1 ? 17 : 21}" font-weight="800" text-anchor="middle" fill="${c.ink}" font-family="sans-serif">${c.sym}</text>`}</g></g>` } }];
+    if (hasBetter(p) && p.color === me && !hidden(i)) s.push(arrow(p.best, 'green'));
+    if (['hung', 'allowed-fork', 'allowed-mate', 'allowed-tactic', 'positional'].includes(p.tag) && p.line?.[0]) s.push(arrow(p.line[0], 'red')); // the reply that punishes it
     return s;
   }
 
-  // What the coach says at a move: a quick reaction, the explanation, and a challenge after an opponent's blunder.
-  // only when their slip really hands you something: at least 60% winning chances on your reply
-  const canPunish = i => R.plies[i]?.color !== R.myColor && ['blunder', 'mistake'].includes(R.plies[i]?.cls) && R.plies[i + 1]?.best && R.plies[i + 1].wpBefore >= 60;
-  function talkText(i) {
-    if (i < 0) return summaryText(R);
-    const p = R.plies[i], bank = (p.color === R.myColor ? REACT : THEIRS)[p.cls];
-    return `${bank ? bank[i % bank.length] + ' ' : ''}${p.note}${canPunish(i) ? ' Can you punish it?' : ''}`;
+  const evalText = e => (e.mate != null ? `M${Math.abs(e.mate)}` : Math.abs(e.cp) >= 9000 ? (e.cp > 0 ? '1-0' : '0-1') : (e.cp > 0 ? '+' : e.cp < 0 ? '−' : '') + (Math.abs(e.cp) / 100).toFixed(1));
+  const headline = (cls, san, end, e) => ({ text: `${san} ${end}`,
+    html: `${badge(CLASSES[cls])}<span><b>${esc(san)}</b> ${end.replace(/[.]$/, '')}</span>${e ? `<i class="ev ${winPct(e) >= 50 ? 'w' : 'b'}">${evalText(e)}</i>` : ''}` });
+
+  // What the coach says at a move: a headline, a quick reaction, why, and a challenge when there's something to find.
+  function talk(i) {
+    if (i < 0) return summary(R);
+    const p = R.plies[i], mine = p.color === me, bank = (mine ? REACT : THEIRS)[p.cls], head = headline(p.cls, p.san, VERDICT[p.cls], R.evals[i + 1]);
+    if (i === lastBook && R.opening) return { head, mood: '', text: `That's the ${R.opening.slice(4)}. The opening book ends here, so now it's just you two.` };
+    const text = [bank?.[i % bank.length], p.note, mine && !hidden(i) ? p.fix : '',
+      canPunish(i) ? 'Can you punish it?' : hidden(i) ? 'Can you find something better?' : ''].filter(Boolean).join(' ');
+    const mood = mine ? { brilliant: 'wow', great: 'happy', best: 'happy', blunder: 'sad', mistake: 'sad', miss: 'sad', inaccuracy: 'think' }[p.cls] : { brilliant: 'wow', great: 'think', blunder: 'happy', mistake: 'happy' }[p.cls];
+    return { head, text, mood: mood ?? '' };
   }
 
-  function hasBetter(p) { return p && p.best && p.uci !== p.best && !['book', 'best', 'brilliant', 'great'].includes(p.cls); }
+  // Colour the move's squares like its grade; big moments get sparks or a shake.
+  const tint = c => { root.classList.toggle('tint', !!c); if (c) root.style.setProperty('--cls', c.color); };
+  function celebrate(i, cls) {
+    const wrap = $('.evalwrap');
+    if (cls === 'blunder') { wrap.classList.remove('quake'); void wrap.offsetWidth; wrap.classList.add('quake'); return; }
+    const sq = R.moves[i].to, white = board.cg.state.orientation === 'white', b = $('.board');
+    const col = 'abcdefgh'.indexOf(sq[0]), r = +sq[1] - 1, el = document.createElement('div');
+    el.className = 'burst';
+    el.style.cssText = `left:${b.offsetLeft + ((white ? col : 7 - col) + 0.5) * b.offsetWidth / 8}px;top:${b.offsetTop + ((white ? 7 - r : r) + 0.5) * b.offsetWidth / 8}px`;
+    el.innerHTML = Array.from({ length: cls === 'brilliant' ? 18 : 10 }, (_, k, n = cls === 'brilliant' ? 18 : 10) => `<i style="--a:${(360 / n) * k}deg;--d:${60 + (k % 3) * 28}px"></i>`).join('');
+    wrap.append(el);
+    setTimeout(() => el.remove(), 1000);
+  }
 
   function go(i, speak = true) {
     i = Math.max(-1, Math.min(N - 1, i));
-    retrying = false; line = false;
+    trying = -1; line = ''; done = false;
+    root.classList.toggle('started', i >= 0); // first: phones hide the board until the review starts
+    root.classList.remove('finished');
     const stepping = i === idx + 1 && i >= 0;
     if (stepping) {
-      board.load(R.fens[i], { interactive: false, lastMove: i > 0 ? [R.moves[i - 1].from, R.moves[i - 1].to] : undefined });
+      board.load(R.fens[i], { interactive: false, lastMove: lastMoveAt(i - 1) });
       board.play(R.plies[i].uci);
-    } else {
-      board.load(R.fens[i + 1], { interactive: false, lastMove: i >= 0 ? [R.moves[i].from, R.moves[i].to] : undefined });
-    }
+    } else board.load(R.fens[i + 1], { interactive: false, lastMove: lastMoveAt(i) });
     idx = i;
+    const e = R.evals[i + 1], p = R.plies[i];
     board.shapes(shapesFor(i));
-    const e = R.evals[i + 1];
-    const wp = winPct(e);
-    $('.fill').style.height = `${wp}%`;
-    $('.evtxt').textContent = e.mate != null ? `M${Math.abs(e.mate)}` : Math.abs(e.cp) >= 9000 ? (e.cp > 0 ? '1-0' : '0-1') : (Math.abs(e.cp) / 100).toFixed(1);
+    tint(p && CLASSES[p.cls]);
+    $('.fill').style.height = `${winPct(e)}%`;
+    $('.evtxt').textContent = evalText(e).replace(/^[+−]/, '');
     view.querySelectorAll('.mv').forEach(b => b.classList.toggle('cur', +b.dataset.i === i));
     const cur = view.querySelector(`.mv[data-i="${i}"]`), list = $('.moves');
     if (cur) list.scrollTop = cur.offsetTop - list.clientHeight / 2; // scroll only the list, never the page
     $('.gcur').setAttribute('x1', i + 1); $('.gcur').setAttribute('x2', i + 1);
-    const p = R.plies[i];
-    $('.b-retry').hidden = !(p && p.color === R.myColor && BAD.includes(p.cls) && p.best);
-    $('.b-line').hidden = !hasBetter(p);
-    $('.b-line span').textContent = 'Show best line';
-    $('.b-why').hidden = !(p?.line?.length && (BAD.includes(p.cls) || ['brilliant', 'great'].includes(p.cls)));
-    $('.b-why span').textContent = 'Show why';
-    $('.b-punish').hidden = !canPunish(i);
-    view.querySelector('.review').classList.toggle('started', i >= 0);
     const adv = materialOf(R.fens[i + 1]).diff; // who is up material, shown on their name bar
     for (const [sel, c] of [['.pbar.top', flipped ? 'w' : 'b'], ['.pbar.bot', flipped ? 'b' : 'w']]) {
       const up = c === 'w' ? adv : -adv;
       $(sel).innerHTML = `<i class="dot ${c}"></i><b>${esc(nameOf(c))}</b><span class="m">${ratingOf(c) ?? ''}</span><span class="adv">${up > 0 ? '+' + up : ''}</span>`;
     }
-    $('.b-next').innerHTML = i < 0 ? `Start review ${icon('next')}` : i >= N - 1 ? `${icon('first')} Back to the start` : `Next ${icon('next')}`;
+    buttons();
     if (!speak) return;
-    say(talkText(i), p && BAD.includes(p.cls) && p.color === R.myColor ? 'sad' : p && ['brilliant', 'great', 'best'].includes(p.cls) ? 'happy' : '');
+    if (stepping && p.color === me && ['brilliant', 'great', ...TRY].includes(p.cls)) {
+      sfx[p.cls === 'miss' ? 'mistake' : p.cls]();
+      if (['brilliant', 'great', 'blunder'].includes(p.cls)) celebrate(i, p.cls);
+    }
+    const t = talk(i);
+    say(t.text, t.mood, { head: t.head });
     const k = nextKey();
-    if (k > i) prepare(talkText(k)); // the voice for the next stop is ready by the time Next is pressed
+    if (k > i) { const nx = talk(k); prepare(`${nx.head.text} ${nx.text}`); } // the voice for the next stop is ready by the time Next is pressed
   }
 
-  // Next: play the game forward (animated, with sound) to your next key move, then the coach explains it.
+  function buttons() {
+    const p = R.plies[idx], punish = canPunish(idx), key = p && (BAD.includes(p.cls) || ['brilliant', 'great'].includes(p.cls));
+    const retry = $('.b-retry');
+    retry.hidden = !(punish || (p?.color === me && BAD.includes(p.cls) && p.best));
+    retry.innerHTML = punish ? `${icon('target')} Punish it` : `${icon('retry')} ${solved.has(idx) ? 'Again' : 'Retry'}`;
+    retry.classList.toggle('hot', punish || hidden(idx));
+    $('.b-line').hidden = !hasBetter(p) || punish;
+    $('.b-line span').textContent = line === 'best' ? 'Back' : 'Best';
+    $('.b-why').hidden = !(key && p.line?.length);
+    $('.b-why span').textContent = line === 'why' ? 'Back' : 'Why';
+    $('.b-next').innerHTML = done ? 'Review another game' : idx < 0 ? 'Start review' : idx >= N - 1 ? `Finish ${icon('check')}` : `Next ${icon('next')}`;
+    $('.fixed').textContent = toFix.length && idx >= 0 ? `${solved.size} of ${toFix.length} fixed` : '';
+  }
+
+  // Next: play the game forward (animated, with sound) to the next key move, then the coach explains it.
   async function next() {
-    if (idx >= N - 1) return jump(-1);
+    if (done) { location.hash = '#/review'; return; }
+    if (idx >= N - 1) return finish();
     const my = ++run, j = nextKey(), step = Math.max(160, Math.min(450, 5000 / (j - idx)));
     hush();
     while (idx < j - 1) {
@@ -404,71 +469,90 @@ function renderReview(view, R, fresh = false) {
     go(j);
   }
 
-  // Show why: from the position after the move, Stockfish's best play shows what the move allows (or what it wins).
-  async function showWhy() {
-    if (line) return jump(idx);
-    const p = R.plies[idx], my = ++run;
-    line = true;
-    $('.b-why span').textContent = 'Back to the game';
-    say(`${BAD.includes(p.cls) ? `Here's the problem with ${p.san}` : `Here's why ${p.san} works`}. Watch: ${sanLine(R.fens[idx + 1], p.line)}.`);
-    board.load(R.fens[idx + 1], { interactive: false, lastMove: [R.moves[idx].from, R.moves[idx].to] });
-    for (const mv of p.line) {
+  // The end of the review: how many mistakes you fixed, and the one habit to take away.
+  function finish() {
+    jump(-1, false);
+    done = true;
+    root.classList.add('finished');
+    const tags = {};
+    for (const i of toFix) if (R.plies[i].tag) tags[R.plies[i].tag] = (tags[R.plies[i].tag] ?? 0) + 1;
+    const [tag, times] = Object.entries(tags).sort((a, b) => b[1] - a[1])[0] ?? [], w = WEAK[tag], n = toFix.length, all = solved.size === n;
+    const text = !n ? "That was a super clean game. Play another one and show me it wasn't luck!"
+      : `${all ? `You fixed ${n > 1 ? `all ${n} mistakes` : 'your mistake'}. That's how you get better!` : `You fixed ${solved.size} of ${n}. The rest are waiting for you in Puzzles.`}${w ? ` One thing to remember: ${w.advice}` : ''}`;
+    $('.wrapup').innerHTML = `${n ? `<div class="stars">${toFix.map(i => `<button type="button" class="${solved.has(i) ? 'on' : ''}" data-i="${i}" title="Move ${Math.floor(i / 2) + 1}: ${esc(R.plies[i].san)}">${icon(solved.has(i) ? 'check' : 'retry')}<small>${Math.floor(i / 2) + 1}. ${esc(R.plies[i].san)}</small></button>`).join('')}</div>` : ''}
+      ${w ? `<a class="game" href="#/learn/${w.lesson}"><span><small class="m">Biggest lesson${times > 1 ? ` · ${times} times this game` : ''}</small><br>${w.label}</span><span class="m">Lesson ${icon('next')}</span></a>` : ''}
+      ${n ? `<a class="game" href="#/puzzles?mode=mistakes"><span><small class="m">Practice</small><br>Your mistakes as puzzles</span><span class="m">Train ${icon('next')}</span></a>` : ''}`;
+    $('.wrapup').querySelectorAll('[data-i]').forEach(b => b.onclick = () => jump(+b.dataset.i));
+    buttons();
+    if (all) sfx.win();
+    const title = all ? 'Great session!' : 'Review done.';
+    say(text, all ? 'wow' : 'happy', { head: { html: title, text: title } });
+  }
+
+  async function playLine(kind, moves, my) {
+    line = kind; tint(null); buttons();
+    for (const mv of moves) {
       await wait(800);
       if (my !== run) return;
       try { board.play(mv); } catch { return; }
     }
   }
-
-  // Show best line: back to the position before the move, then Stockfish's best line plays out on the board.
-  async function showLine() {
-    if (line) return jump(idx); // back to the game move and its explanation (its voice is already made, so no wait)
+  // Why: from the position after the move, Stockfish's best play shows what the move allows (or what it wins).
+  function showWhy() {
+    if (line === 'why') return jump(idx);
     const p = R.plies[idx], my = ++run;
-    line = true;
-    $('.b-line span').textContent = 'Back to the game';
-    say(`The best move was ${p.bestSan}. Watch how it goes.`);
-    const r = await analyse(R.fens[idx], { depth: 12, multipv: 3 });
+    trying = -1;
+    board.load(R.fens[idx + 1], { interactive: false, lastMove: lastMoveAt(idx) });
+    say(BAD.includes(p.cls) ? `Watch what happens after ${p.san}.` : `Watch why ${p.san} works.`, 'think');
+    playLine('why', p.line, my);
+  }
+  // Best: back to the position before the move, then Stockfish's best line plays out on the board.
+  async function showLine() {
+    if (line === 'best') return jump(idx);
+    const p = R.plies[idx], my = ++run;
+    trying = -1; shown.add(idx);
+    board.load(R.fens[idx], { interactive: false, lastMove: lastMoveAt(idx - 1) });
+    board.shapes([arrow(p.best, 'green')]);
+    say(p.fix.split(': ')[1]?.replace(/^./, c => c.toUpperCase()) ?? 'Watch how it goes.', '', { head: headline('best', p.bestSan, 'was the best move.') });
+    line = 'best'; tint(null); buttons();
+    const r = await analyse(R.fens[idx], { depth: 14, multipv: 3 });
     if (my !== run) return;
-    const pv = (r?.lines.find(l => l.pv[0] === p.best) ?? r?.lines[0])?.pv ?? [p.best];
-    board.load(R.fens[idx], { interactive: false, lastMove: idx > 0 ? [R.moves[idx - 1].from, R.moves[idx - 1].to] : undefined });
-    for (const mv of pv.slice(0, 6)) {
-      await wait(750);
-      if (my !== run) return;
-      try { board.play(mv); } catch { return; }
-    }
+    playLine('best', ((r?.lines.find(l => l.pv[0] === p.best))?.pv ?? [p.best]).slice(0, 6), my);
   }
 
-  let tp = 0; // the move being replayed: your own (Retry) or your answer to their blunder (Punish it)
-  async function retryMove(m) {
-    if (!retrying) return;
-    const p = R.plies[tp], punish = tp !== idx;
+  function startTry() {
+    const punish = canPunish(idx), p = R.plies[idx];
+    run++; line = ''; tries = 0; trying = punish ? idx + 1 : idx;
+    board.load(R.fens[trying], { interactive: true, lastMove: lastMoveAt(trying - 1) });
+    tint(null); buttons();
+    say(punish ? 'Your move. Make them pay!' : `You played ${p.san} here. Find something better!`, 'think');
+  }
+  async function tryMove(m) {
+    const at = trying, my = run;
+    if (at < 0) return;
+    const p = R.plies[at], punish = at !== idx;
     board.setInteractive(false);
-    if (uciOf(m) === p.best) {
-      sfx.correct();
-      return say(punish ? `Yes! ${p.bestSan} punishes it.${p.uci === p.best ? ' You found it in the game too!' : ` In the game you played ${p.san}.`}`
-        : `Yes! ${p.bestSan} is the best move. That's what you missed in the game.`, 'happy');
-    }
-    say('Let me check that...');
-    const r = await analyse(board.chess.fen(), { depth: 13 });
-    if (!r || !retrying) return;
+    const win = (san, text) => {
+      if (!punish) solved.add(at);
+      sfx.correct(); trying = -1; buttons();
+      say(text, 'happy', { head: headline(san === p.bestSan ? 'best' : 'excellent', san, san === p.bestSan ? 'is the best move!' : 'works!') });
+    };
+    if (uciOf(m) === p.best) return win(p.bestSan, punish ? (p.uci === p.best ? 'And you found it in the game too!' : `In the game you played ${p.san}. Now you know!`) : `That's the one you missed. ${p.fix.split(': ')[1] ? `Remember: ${p.fix.split(': ')[1]}` : 'Next time you see it!'}`);
+    say('Let me check that...', 'think', { quiet: true });
+    const r = await analyse(board.chess.fen(), { depth: 14 });
+    if (!r || my !== run) return;
     const wp = p.color === 'w' ? winPct(r.lines[0]) : 100 - winPct(r.lines[0]);
-    if (wp >= p.wpBefore - 4) { sfx.correct(); return say(`${m.san} works too!${punish ? '' : ` Much better than ${p.san}.`}`, 'happy'); }
+    if (board.chess.isCheckmate() || wp >= p.wpBefore - 4) return win(m.san, punish ? 'That punishes it.' : `Much better than ${p.san}.`);
     sfx.wrong();
-    say(`${m.san} isn't it either. Try again!`, 'sad');
-    setTimeout(() => { board.undo(); board.setInteractive(true); }, 500);
+    say(++tries < 2 ? "That's not it. Try again!" : `Still not it. Hint: use the ${{ p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' }[new Chess(R.fens[at]).get(p.best.slice(0, 2)).type]} in the circle.`, 'sad');
+    setTimeout(() => {
+      if (my !== run) return; // they moved on meanwhile
+      board.undo(); board.setInteractive(true);
+      if (tries >= 2) board.shapes([circle(p.best.slice(0, 2))]);
+    }, 600);
   }
 
-  $('.b-retry').onclick = () => {
-    const p = R.plies[idx];
-    run++; retrying = true; tp = idx;
-    board.load(R.fens[idx], { interactive: true, lastMove: idx > 0 ? [R.moves[idx - 1].from, R.moves[idx - 1].to] : undefined });
-    say(`In the game you played ${p.san}. Find something better!`);
-  };
-  $('.b-punish').onclick = () => {
-    run++; retrying = true; tp = idx + 1;
-    board.load(R.fens[idx + 1], { interactive: true, lastMove: [R.moves[idx].from, R.moves[idx].to] });
-    board.shapes([]);
-    say('Your move. Find the move that punishes it!');
-  };
+  $('.b-retry').onclick = startTry;
   $('.b-line').onclick = showLine;
   $('.b-why').onclick = showWhy;
   $('.b-next').onclick = next;
@@ -499,7 +583,7 @@ Whole game with Stockfish grades: ${graded}
       const p = R.plies[idx];
       const [before, after] = await Promise.all([analyse(R.fens[idx], { depth: 12, multipv: 3 }), analyse(R.fens[idx + 1], { depth: 12 })]);
       const bestLine = before?.lines.find(l => l.pv[0] === p.best); // only a line that starts with the review's best move
-      s += `They are looking at move ${Math.floor(idx / 2) + 1}${idx % 2 ? '...' : '.'} ${p.san}, played by ${p.color === me ? 'the player' : 'the opponent'}, graded "${p.cls}". Review note: "${p.note}"
+      s += `They are looking at move ${Math.floor(idx / 2) + 1}${idx % 2 ? '...' : '.'} ${p.san}, played by ${p.color === me ? 'the player' : 'the opponent'}, graded "${p.cls}". Review note: "${p.note} ${p.fix ?? ''}"
 Evaluation before the move: ${pov(R.evals[idx])}; after it: ${pov(R.evals[idx + 1])}.
 `;
       if (p.bestSan && p.uci !== p.best) s += `Stockfish's best move there was ${p.bestSan}${bestLine ? `; best line: ${sanLine(R.fens[idx], bestLine.pv)}` : ''}.
@@ -511,5 +595,12 @@ Evaluation before the move: ${pov(R.evals[idx])}; after it: ${pov(R.evals[idx + 
   });
   if (flipped) board.flip();
   go(-1);
-  if (fresh) sfx.win();
+  if (fresh) {
+    sfx.win();
+    view.querySelectorAll('.accbox').forEach(el => { // count up to the score
+      const to = +el.dataset.to, t0 = performance.now();
+      const tick = t => { const k = Math.min(1, (t - t0) / 900); el.textContent = (to * (1 - (1 - k) ** 3)).toFixed(1); if (k < 1) requestAnimationFrame(tick); };
+      requestAnimationFrame(tick);
+    });
+  }
 }

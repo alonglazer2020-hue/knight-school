@@ -11,7 +11,7 @@ import { account, stats, games as ccGames, history, lastSync, syncing } from './
 import { signInForm, accountForm } from './settings.js';
 import { icon } from './icons.js';
 
-const WEAK = {
+export const WEAK = {
   'hung': { label: 'Hanging pieces', theme: 'hangingPiece', lesson: 'values', advice: 'Before every move, do a blunder check: which of my pieces are attacked, and are they defended?' },
   'allowed-fork': { label: 'Walking into forks', theme: 'fork', lesson: 'fork', advice: "Watch the enemy knights and queen. Before you move, ask: can they jump to a square that hits two of my pieces?" },
   'missed-fork': { label: 'Missing forks', theme: 'fork', lesson: 'fork', advice: 'Every move, look for one piece that could attack two targets at once.' },
