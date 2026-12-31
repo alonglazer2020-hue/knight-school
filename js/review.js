@@ -14,7 +14,7 @@ import { WEAK } from './home.js';
 const badge = c => `<i class="sym" style="background:${c.color};color:${c.ink}">${c.icon ? icon(c.icon) : c.sym}</i>`;
 
 const MAX_SAVED = 30;
-const RV = 3; // review format: 3 = deeper check of key moments, note (why) and fix (the better move) kept apart
+const RV = 4; // review format: 4 = chess.com's grades and accuracy, 3 = deeper check of key moments, note (why) and fix (the better move) kept apart
 let pending = null; // game picked from the list, waiting to be analysed
 let openingsP = null;
 const openings = () => (openingsP ??= fetch('vendor/openings.json').then(r => r.json()).catch(() => ({})));
@@ -283,7 +283,7 @@ const THEIRS = {
   mistake: ['They slipped here.', 'Your chance!'],
 };
 const VERDICT = {
-  brilliant: 'is brilliant!', great: 'is a great move!', best: 'is the best move.', excellent: 'is excellent.', good: 'is good.', book: 'is a book move.',
+  tricky: 'is tricky.', forced: 'is forced.', brilliant: 'is brilliant!', great: 'is a great move!', best: 'is the best move.', excellent: 'is excellent.', good: 'is good.', book: 'is a book move.',
   inaccuracy: 'is an inaccuracy.', mistake: 'is a mistake.', miss: 'is a miss.', blunder: 'is a blunder.',
 };
 const TRY = ['mistake', 'miss', 'blunder']; // yours get a "find the better move" before the answer is shown

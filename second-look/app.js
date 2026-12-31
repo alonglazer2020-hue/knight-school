@@ -95,7 +95,7 @@ function today() {
       <button class="go big start">${d?.done ? 'Train again' : `Start today’s training`}</button><p class="mins">${d?.done ? `Done for today: ${d.right} of ${d.total} right on the first try.` : `About ${mins} minutes`}${days > 1 ? ` ${days} days in a row.` : ''}</p><p class="syncing" role="status">${esc(sync.state)}</p></div>
     <div class="peek">${eyes()}<div class="board"></div><p class="cap"></p></div></section>
   <section class="plan"><h2>Today</h2><ol>${S.map(s => `<li class="${d?.done ? 'ok' : ''}"><b>${s.name}</b><span>${s.why}</span></li>`).join('')}
-    <li class="${real ? 'ok' : ''}"><b>One real game</b><span>${real ? `Played ${real} today. ` : ''}On chess.com pick 15 | 10 (15 minutes each, and 10 extra seconds per move). Before every move, five seconds: what can they take?</span></li>
+    <li class="${real ? 'ok' : ''}"><b>One real game</b><span>${real ? `Played ${real} today. ` : ''}On chess.com pick 10 min or 15 | 10, not blitz. Before every move, five seconds: what can they take?</span></li>
     ${newest ? `<li class="${seen ? 'ok' : ''}"><b>Review your last game</b><span>Against ${esc(newest.opp)}. I show you where it turned. <button class="rev">${seen ? 'Look again' : 'Review it'}</button></span></li>` : ''}</ol></section>
   <section class="road"><h2>Your road</h2><p>You move on when your last 20 games show it.${before && R.ready ? ` You give away ${R.T.hungPer.toFixed(1)} pieces a game. In the 20 games before that it was ${before.hungPer.toFixed(1)}.` : ''}</p><ol>${R.steps.map((s, i) => `<li class="${i < R.at ? 'ok' : i === R.at ? 'now' : ''}"><h3>${s.name}</h3><p>${s.rule}</p><dl><dt>${s.what}</dt><dd>${R.ready ? s.now : '–'}</dd><dt>goal</dt><dd>${s.goal}</dd></dl></li>`).join('')}</ol></section>
   <section class="opens"><h2>What to play</h2><div class="reps">${Object.entries(GROUPS).map(([k, g]) => `<article><h3>${g.name}</h3><p><b>${g.when}.</b> ${g.why}</p><button data-g="${k}">Practise the ${LINES.filter(l => l.group === k).length} lines</button></article>`).join('')}</div>
@@ -127,7 +127,7 @@ async function train() {
   for (const s of parts) for (const p of s.items) if (p.k === 'line') p.box = prog()[p.id]?.box ?? 0;
   const r = await run(view, parts.filter(s => s.items.length), hooks); if (!r) return;
   const days = store.get('days', {}); days[day()] = { ...r, done: true }; store.set('days', days);
-  finished(r, 'Now play one real game.', 'Pick 15 | 10 on chess.com. Before every move, take five seconds: what can they take, check or attack? I’ll study it when you come back.', true);
+  finished(r, 'Now play one real game.', 'Pick 10 min or 15 | 10 on chess.com. Before every move, take five seconds: what can they take, check or attack? I’ll study it when you come back.', true);
 }
 function finished(r, title, text, real) {
   view.innerHTML = `<section class="hello first"><div>${eyes('huge')}<h1>${r.right} of ${r.total} right the first time.</h1><h2>${title}</h2><p>${text}</p><div class="row">${real ? '<a class="btn go" href="https://www.chess.com/play/online" target="_blank" rel="noopener">Open chess.com</a>' : ''}<button class="back">Back to today</button></div></div></section>`;
@@ -147,15 +147,16 @@ async function drill() {
 async function reviewPage() {
   const u = store.get('pick', null)?.u, g = store.get('games', {})[u]; if (!g) return go('games');
   view.innerHTML = '<p class="wait">Getting the game…</p>';
+  let pgn;
   try {
-    const d = new Date(g.t), pgn = (await api(`/games/${d.getUTCFullYear()}/${String(d.getUTCMonth() + 1).padStart(2, '0')}`)).games.find(x => x.url === u)?.pgn;
+    const d = new Date(g.t); pgn = (await api(`/games/${d.getUTCFullYear()}/${String(d.getUTCMonth() + 1).padStart(2, '0')}`)).games.find(x => x.url === u)?.pgn;
     if (!pgn) throw new Error('missing');
     book ??= await (await fetch('vendor/openings.json')).json();
     if (location.hash !== '#review') return;
     await review(view, g, pgn, { ...hooks, book, fix: () => go('drill'), back: () => go('games'), onSeen: x => { const s = store.get('seen', []); if (!s.includes(x)) store.set('seen', [...s, x].slice(-200)); } });
-  } catch (e) {
+  } catch (e) { console.error(e);
     if (location.hash !== '#review') return;
-    view.innerHTML = `<section class="games"><h1>I couldn’t open that game.</h1><p>${/engine/.test(e.message) ? esc(e.message) : 'chess.com didn’t answer. Check your internet and try again.'}</p><div class="row"><button class="go again">Try again</button></div></section>`;
+    view.innerHTML = `<section class="games"><h1>I couldn’t open that game.</h1><p>${/engine/.test(e.message) ? esc(e.message) : pgn ? 'Something broke in the review, not on your side. Reload the page and try again.' : 'chess.com didn’t answer. Check your internet and try again.'}</p><div class="row"><button class="go again">Try again</button></div></section>`;
     view.querySelector('.again').onclick = reviewPage;
   }
 }
@@ -169,7 +170,7 @@ function gamesPage() {
 }
 function me() {
   view.innerHTML = `<section class="games me"><h1>Settings</h1><p>Studying the chess.com games of <b>${esc(user())}</b>. ${games().length} games studied on this device. Your training progress is saved on this device only.</p>
-    <h2>Coach’s voice</h2><p>It runs on your device. The first time it downloads about 60 MB, so use Wi-Fi.</p>
+    <h2>Coach’s voice</h2><p>It runs on your device. The first time it downloads about 60 MB. Any home internet is fine, cable or Wi-Fi. Just not your phone’s mobile data.</p>
     <div class="row"><button class="voc">Voice: ${voice.voice ? 'on' : 'off'}</button><select aria-label="Which voice">${AI_VOICES.filter(v => !v[2]).map(([id, n]) => `<option value="ai:${id}"${voiceNow() === 'ai:' + id ? ' selected' : ''}>${n}</option>`).join('')}</select><button class="test">Test voice</button></div><p class="vstatus" role="status"></p>
     <h2>Other</h2><div class="row"><button class="snd">Sound: ${store.get('sound', true) ? 'on' : 'off'}</button>${hasKey() ? '<button class="key">Change AI key</button>' : ''}<button class="out">Use another username</button></div></section>`;
   const test = () => speak('Hi, I’m your coach. Take a second look before you move.', { force: true });

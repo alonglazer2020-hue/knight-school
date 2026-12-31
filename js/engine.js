@@ -21,12 +21,13 @@ function makeEngine() {
     p = waitFor('readyok'); send('isready'); await p;
   })());
   return {
-    analyse(fen, { depth = 14, multipv = 1, ms = 0 } = {}) {
+    analyse(fen, { depth = 14, multipv = 1, ms = 0, fresh = false } = {}) {
       const myGen = gen;
       const job = chain.then(async () => {
         if (myGen !== gen) return null; // cancelled while queued
         await init();
         const lines = [];
+        if (fresh) send('ucinewgame');
         send(`setoption name MultiPV value ${multipv}`);
         send(`position fen ${fen}`);
         const done = waitFor('bestmove', l => {
@@ -63,7 +64,7 @@ export async function analyseMany(fens, opts, onEach) {
     while (queue.length && myGen === gen) {
       const k = queue.shift();
       let r;
-      try { r = await eng.analyse(fens[k], opts); } catch (e) { queue.unshift(k); if (eng === main) throw e; return; }
+      try { r = await eng.analyse(fens[k], { ...opts, fresh: true }) /* forget the last position, so a game gets the same grades every time */; } catch (e) { queue.unshift(k); if (eng === main) throw e; return; }
       if (myGen === gen && r) onEach(k, r);
     }
   };

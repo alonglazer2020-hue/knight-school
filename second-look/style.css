@@ -139,12 +139,47 @@ cg-board square.oc.move-dest { background: radial-gradient(circle, transparent 5
 .talk { margin-left: auto; font-size: .95rem; min-height: 40px; padding: .3rem .9rem; white-space: nowrap; }
 .top .lvl + .talk { margin-left: 0; }
 .vstatus { color: var(--soft); font-size: .95rem; } .vstatus:empty, .src:empty { display: none; }
-@media (min-width: 861px) { .stage:has(.odds) { grid-template-columns: min(54vw, calc(100dvh - 290px), 640px) minmax(0, 26rem); } }
-.odds { position: relative; height: 1.9rem; margin: 10px auto 0; width: round(down, 100%, 8px); background: #6b1a0b; border: var(--line); border-radius: 8px; overflow: hidden; }
-.odds i { position: absolute; inset: 0 auto 0 0; background: var(--blue); transition: width .35s var(--out); }
-.odds b { position: relative; display: block; text-align: center; color: #fff; font-size: .95rem; line-height: 1.6rem; font-variant-numeric: tabular-nums; }
-.graph svg { display: block; width: 100%; height: 64px; background: var(--paper); border: var(--line); border-radius: 8px; cursor: pointer; }
-.graph path { fill: var(--blue); } .graph line { vector-effect: non-scaling-stroke; stroke: var(--ink); } .graph .half { stroke-dasharray: 4 4; opacity: .5; } .graph .here { stroke-width: 3; }
+
+/* game review: the bar, the names, the report */
+.board .arrows { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 5; pointer-events: none; }
+cg-board square.pen-red { background: rgb(235 97 80 / .8); } cg-board square.pen-orange { background: rgb(255 170 0 / .8); }
+cg-board square.pen-green { background: rgb(172 206 89 / .8); } cg-board square.pen-blue { background: rgb(82 176 220 / .8); }
+.board.tint cg-board square.last-move:not([class*=pen-]) { background: color-mix(in srgb, var(--grade) 55%, transparent); }
+.grade { width: 1.5em; height: 1.5em; flex: none; vertical-align: middle; }
+.review .peek { display: grid; grid-template-columns: 24px minmax(0, 1fr); column-gap: 10px; }
+.review .peek > .eyes, .review .side, .review .board { grid-column: 2; }
+.review .peek > .eyes { grid-row: 1; justify-self: center; }
+.side { display: flex; align-items: center; gap: .35rem; min-height: 2.1rem; font-size: 1rem; white-space: nowrap; }
+.side:first-child { grid-row: 1; align-self: end; padding-bottom: 6px; } .side:last-child { padding-top: 6px; }
+.side b { overflow: hidden; text-overflow: ellipsis; max-width: 34%; } .side:last-child b { max-width: none; }
+.side span { margin-left: auto; font-weight: 700; font-variant-numeric: tabular-nums; } .side small { margin-right: .6rem; font-weight: 500; }
+.bar { --w: 50%; grid-column: 1; grid-row: 2; position: relative; background: #403D39; border: 2px solid var(--ink); border-radius: 5px; overflow: hidden; margin: -4px 0; }
+.bar i { position: absolute; left: 0; right: 0; bottom: 0; height: var(--w); background: #fff; transition: height .4s var(--out); } .bar.flip i { bottom: auto; top: 0; }
+.bar b { position: absolute; left: 0; right: 0; top: 3px; text-align: center; font-size: 10px; line-height: 1.3; color: #fff; } .bar.up b { top: auto; bottom: 3px; }
+.bar.white b { color: #403D39; }
+.review .board { grid-row: 2; }
+.review .panel { gap: .8rem; } .review .panel, .review .peek { align-self: start; }
+.review .say h2 { display: flex; align-items: center; gap: .55rem; font-size: 1.35rem; }
+.review .say h2 i { margin-left: auto; font-style: normal; font-size: 1.05rem; padding: .15rem .55rem; border-radius: 6px; border: 2px solid var(--ink); font-variant-numeric: tabular-nums; } .review .say h2 i.w, .num.w { background: #fff; color: var(--ink); } .review .say h2 i.b, .num.b { background: #403D39; color: #fff; }
+.review .say { min-height: 9rem; }
+.review .acts button { padding-inline: 1rem; } .review .acts .go { flex: 1 1 7rem; }
+.review .acts::after { content: ""; flex-basis: 100%; order: 1; } .review .acts .step { order: 2; } .acts button:disabled { opacity: .45; cursor: default; }
+.review .acts .step { flex: 1 1 20%; justify-content: center; min-height: 42px; padding: .3rem; } .acts .i { width: 1.3em; height: 1.3em; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.report { min-height: 40px; padding: .3rem .9rem; font-size: .95rem; } .report[hidden] { display: none; }
+.graph svg { display: block; width: 100%; height: 60px; background: #403D39; border: 2px solid var(--ink); border-radius: 8px; cursor: pointer; }
+.graph path { fill: #fff; } .graph line { vector-effect: non-scaling-stroke; } .graph .half { stroke: #8f8a80; stroke-width: 1; } .graph .here { stroke: var(--red); stroke-width: 2.5; } .graph .dot { stroke-width: 9; stroke-linecap: round; }
+.busy .graph, .busy .moves, .busy .report { opacity: .45; pointer-events: none; }
+.graph:empty, .moves:empty, .sum:empty { display: none; }
+.moves { display: flex; flex-wrap: wrap; align-content: flex-start; align-items: center; gap: .1rem .15rem; max-height: 8.2rem; overflow-y: auto; background: var(--paper); border: var(--line); border-radius: var(--r); padding: .5rem .7rem; font-size: 1rem; }
+.moves span { color: var(--soft); min-width: 1.9rem; text-align: right; } .moves button { min-height: 32px; padding: .1rem .5rem; border: 0; background: none; gap: .3rem; font-weight: 600; } .moves button.on { background: var(--ink); color: var(--y); } .moves .grade { width: 1.1em; height: 1.1em; }
+.sum table { width: 100%; border-collapse: collapse; background: var(--paper); border: var(--line); border-radius: var(--r); border-spacing: 0; overflow: hidden; }
+.sum th, .sum td { padding: .17rem .7rem; text-align: center; font-weight: 500; } .sum th[scope=row] { text-align: left; } .sum th[scope=col] { font-weight: 800; padding-top: .5rem; max-width: 7rem; overflow: hidden; text-overflow: ellipsis; }
+.sum td b { font-variant-numeric: tabular-nums; } .sum tr:last-child > * { padding-bottom: .55rem; } .sum .grade { width: 1.35em; height: 1.35em; }
+.num { display: inline-block; min-width: 3.4rem; padding: .05rem .5rem; border-radius: 6px; border: 2px solid var(--ink); }
+.sum .more { display: none; } .sum.open .more { display: table-row; } .sum .all { min-height: 34px; padding: .1rem .9rem; font-size: .95rem; }
+[data-view=report] .moves, [data-view=walk] .sum { display: none; }
+[data-view=report] .graph { order: 1; } [data-view=report] .sum { order: 2; } [data-view=report] .acts { order: 3; position: sticky; bottom: 12px; z-index: 6; } [data-view=report] .say { min-height: 0; }
+@media (min-width: 861px) { .stage.review { grid-template-columns: min(56vw, calc(100dvh - 230px), 680px) minmax(0, 27rem); } }
 .plan li button { min-height: 40px; padding: .3rem 1rem; margin-left: .4rem; }
 .me h2 { margin-top: 2.2rem; } .me h2 + p { margin-top: .3rem; }
 select { font: inherit; font-weight: 700; color: var(--ink); background: var(--paper); border: var(--line); border-radius: 999px; padding: .55rem 1rem; min-height: 46px; max-width: 100%; }

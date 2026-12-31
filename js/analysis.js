@@ -5,17 +5,19 @@ import { winPct } from './engine.js';
 import { uciOf, toMoveArg, epd } from './chessutil.js';
 
 export const CLASSES = {
-  // The familiar grade colours; `ink` keeps the symbol readable on each, `icon` names an icons.js icon used instead of text.
-  brilliant: { label: 'Brilliant', sym: '!!', color: '#26C2A3', ink: '#0B2B24' },
-  great: { label: 'Great', sym: '!', color: '#749BBF', ink: '#0F1B26' },
-  best: { label: 'Best', sym: 'best', icon: 'star', color: '#81B64C', ink: '#13200A' },
-  excellent: { label: 'Excellent', sym: 'ok', icon: 'check', color: '#96BC4B', ink: '#13200A' },
-  good: { label: 'Good', sym: 'ok', icon: 'check', color: '#96AF8B', ink: '#13200A' },
-  book: { label: 'Book', sym: 'book', icon: 'book', color: '#A88865', ink: '#1E150B' },
-  inaccuracy: { label: 'Inaccuracy', sym: '?!', color: '#F7C045', ink: '#2A1F05' },
-  mistake: { label: 'Mistake', sym: '?', color: '#FFA459', ink: '#2B1605' },
-  miss: { label: 'Miss', sym: 'miss', icon: 'close', color: '#FF7769', ink: '#2B0B07' },
-  blunder: { label: 'Blunder', sym: '??', color: '#CA3431', ink: '#FFFFFF' },
+  // chess.com's names, colours and symbols, in chess.com's order. `icon` names an icons.js drawing used instead of text.
+  brilliant: { label: 'Brilliant', sym: '!!', color: '#26C2A3', ink: '#fff' },
+  great: { label: 'Great', sym: '!', color: '#749BBF', ink: '#fff' },
+  tricky: { label: 'Tricky', sym: '!?', color: '#7B61F5', ink: '#fff' },
+  best: { label: 'Best', sym: 'best', icon: 'star', color: '#81B64C', ink: '#fff' },
+  excellent: { label: 'Excellent', sym: 'ok', icon: 'thumb', color: '#81B64C', ink: '#fff' },
+  good: { label: 'Good', sym: 'ok', icon: 'check', color: '#95B776', ink: '#fff' },
+  book: { label: 'Book', sym: 'book', icon: 'book', color: '#D5A47D', ink: '#fff' },
+  forced: { label: 'Forced', sym: 'forced', icon: 'arrow', color: '#97AFA0', ink: '#fff' },
+  inaccuracy: { label: 'Inaccuracy', sym: '?!', color: '#F7C631', ink: '#fff' },
+  mistake: { label: 'Mistake', sym: '?', color: '#FFA459', ink: '#fff' },
+  miss: { label: 'Miss', sym: 'miss', icon: 'close', color: '#FF7769', ink: '#fff' },
+  blunder: { label: 'Blunder', sym: '??', color: '#FA412D', ink: '#fff' },
 };
 export const BAD = ['inaccuracy', 'mistake', 'miss', 'blunder'];
 const VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
@@ -183,7 +185,7 @@ function habit(m, ply, moves, bestWhy, P) {
   if (m.piece === 'q' && ply < 12) return `The queen is out early, so she'll get chased around while ${P.your} other pieces sit at home.`;
   if (m.piece !== 'p' && m.from[1] !== home && moves.slice(0, ply).some(x => x.color === m.color && x.to === m.from) && /develops|castles/.test(bestWhy))
     return `${P.You} moved the same ${NAME[m.piece]} again while other pieces are still at home.`;
-  if (m.piece === 'k') return `The king loses the right to castle, so it's stuck in the middle.`;
+  if (m.piece === 'k' && !m.san.startsWith('O') && (m.color === 'w' ? /[KQ]/ : /[kq]/).test(m.before.split(' ')[2])) return `The king loses the right to castle, so it's stuck in the middle.`;
   if (m.piece === 'p' && m.from[0] === 'f') return `Pushing the f-pawn opens the door to ${P.your} own king.`;
   return null;
 }
@@ -220,6 +222,25 @@ export async function evaluateGame(game, many, onEach = () => {}) {
   return evals;
 }
 
+// One number for how well a side played. The two constants are fitted to chess.com's own accuracy on 82 real scores
+// from players rated 100 to 1000 (average miss 6 points; the plain Lichess formula was 19 points too high).
+export function accuracyOf(plies) {
+  const a = plies.filter(p => p.cls !== 'forced').map(p => Math.min(100, Math.max(0, 103.1668 * Math.exp(-0.09 * p.loss) - 3.1669)));
+  if (!a.length) return 0;
+  const mean = a.reduce((x, y) => x + y, 0) / a.length, harmonic = a.length / a.reduce((x, y) => x + 1 / Math.max(y, 5), 0);
+  return 0.75 * mean + 0.25 * harmonic;
+}
+
+// What a move sets up: a piece offered, two big pieces hit at once, or mate next move. For "Tricky" moves.
+function trap(m) {
+  if (sacrifice(m)) return 'sacrifice';
+  const c = new Chess(m.after);
+  if (m.piece !== 'k' && attackedBy(c, m.to).length >= 2 && !exchange(c, m.to)) return 'fork';
+  if (c.inCheck()) return null;
+  const f = m.after.split(' '); f[1] = m.color; f[3] = '-'; // the same position with this side to move again
+  try { return new Chess(f.join(' ')).moves().some(x => x.endsWith('#')) ? 'mate threat' : null; } catch { return null; }
+}
+
 const FINE = { best: ['Exactly what the engine would play.', "Can't do better than that.", 'Simple and strong.'], excellent: ['Almost as good as the top move.', 'A strong, healthy move.', 'Nothing wrong with this one.'] };
 
 // game = parseGame(...); evals[i] = engine result for game.fens[i] (white POV); openings = { epd: "ECO Name" }
@@ -235,16 +256,16 @@ export function buildReview(game, evals, myColor, openings = {}) {
     const before = wpMe(E0.lines[0]), after = wpMe(E1.lines[0]);
     const uci = uciOf(m), best = E0.best;
     const loss = uci === best ? 0 : Math.max(0, before - after); // the best move never costs anything
-    const acc = Math.min(100, Math.max(0, 103.1668 * Math.exp(-0.04354 * loss) - 3.1669));
     let bestSan = null;
     if (best) { try { bestSan = new Chess(fens[i]).move(toMoveArg(best)).san; } catch { /* engine gave an odd move */ } }
 
     const name = inBook && openings[epd(m.after)];
-    let cls, sac = null;
+    let cls, sac = null, setup = null;
     if (name) { cls = 'book'; opening = name; }
     else {
       inBook = false;
-      if (uci === best) cls = 'best';
+      if (new Chess(fens[i]).moves().length === 1) cls = 'forced';
+      else if (uci === best) cls = 'best';
       else if (loss < 2) cls = 'excellent';
       else if (loss < 5) cls = 'good';
       else if (loss < 10) cls = 'inaccuracy';
@@ -252,15 +273,17 @@ export function buildReview(game, evals, myColor, openings = {}) {
       else cls = 'blunder';
 
       const prev = plies[i - 1];
-      if (['mistake', 'blunder'].includes(cls) && prev && ['mistake', 'blunder', 'miss'].includes(prev.cls) && before > 55)
-        cls = 'miss'; // opponent just slipped and this move didn't punish it
+      if (['mistake', 'blunder'].includes(cls) && prev && ['mistake', 'blunder', 'miss'].includes(prev.cls) && before >= 65)
+        cls = 'miss'; // they slipped, you could have been winning, and this move didn't punish it
       // a sound sacrifice; when you're winning anyway only if it forces mate
-      const mates = E1.lines[0]?.mate != null && after > 99;
-      if ((cls === 'best' || cls === 'excellent') && after > 35 && (before < 95 || mates) && (sac = sacrifice(m))) cls = 'brilliant';
-      else if (cls === 'best' && E0.lines[1] && after < 90) {
-        const second = wpMe(E0.lines[1]);
-        const recapture = moves[i - 1]?.captured && moves[i - 1].to === m.to;
-        if (before - second >= 20 && !recapture && !new Chess(fens[i]).inCheck()) cls = 'great';
+      const mates = E1.lines[0]?.mate != null && after > 99, second = E0.lines[1] ? wpMe(E0.lines[1]) : 0;
+      if ((cls === 'best' || cls === 'excellent') && after > 35 && (second < 95 || mates) && (sac = sacrifice(m))) cls = 'brilliant';
+      else if (cls === 'best' && E0.lines[1] && (after < 90 || second < 60)) { // it saved you, or it turned an even game into a win
+        const plain = (moves[i - 1]?.captured && moves[i - 1].to === m.to) || (m.captured && VAL[m.captured] >= VAL[m.piece]); // taking back, or taking what's there
+        if (before - second >= 20 && !plain && !new Chess(fens[i]).inCheck()) cls = 'great';
+      } else if ((cls === 'good' || cls === 'inaccuracy') && after >= 35 && after < 90 && !(moves[i - 1]?.captured && moves[i - 1].to === m.to)) {
+        setup = trap(m);
+        if (setup && setup !== trap(new Chess(fens[i]).move(toMoveArg(best)))) cls = 'tricky';
       }
     }
 
@@ -278,6 +301,8 @@ export function buildReview(game, evals, myColor, openings = {}) {
       note = `${P.You} gave up the ${NAME[sac.type]} on purpose! ` + (takes && o.sans.length > 1
         ? `If ${o.sans[0]}, then ${o.sans.slice(1, 4).join(' ')} and ${end}.` : `Taking it doesn't work for ${P.other}.`);
     } else if (cls === 'great') note = `The only good move in the position${why ? `: ${why}` : ''}.`;
+    else if (cls === 'forced') note = 'The only move you can make here.'.replace('you', P.you);
+    else if (cls === 'tricky') { note = `Not the best move, but hard to answer: ${{ sacrifice: 'it offers a piece', fork: 'it attacks two pieces at once', 'mate threat': 'it threatens checkmate next move' }[setup]}.`; fix = `${bestSan} was a little stronger.`; }
     else if (cls === 'good') { note = why ? `${cap(why)}.` : 'Perfectly playable.'; fix = `${bestSan ?? 'Another move'} was a little stronger${bestWhy && bestWhy !== why ? `: ${bestWhy}` : ''}.`; }
     else if (FINE[cls]) note = why ? `${cap(why)}.` : FINE[cls][i % 3];
     else {
@@ -287,11 +312,10 @@ export function buildReview(game, evals, myColor, openings = {}) {
       note = `${cls === 'miss' ? `${mine ? 'Your opponent' : 'You'} had just slipped, and this lets it slide. ` : ''}${r.text}`;
     }
 
-    plies.push({ san: m.san, uci, color: me, cls, loss, acc, best, bestSan, note, fix, tag, opening: name || opening, wpBefore: before, line: E1.lines[0]?.pv?.slice(0, 8) ?? [] });
+    plies.push({ san: m.san, uci, color: me, cls, loss, best, bestSan, note, fix, tag, opening: name || opening, wpBefore: before, line: E1.lines[0]?.pv?.slice(0, 8) ?? [] });
   }
 
-  // shortcut: plain average of per-move accuracy; Lichess/chess.com use weighted formulas, close enough for coaching
-  const accOf = c => { const a = plies.filter(p => p.color === c).map(p => p.acc); return a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0; };
+  const accOf = c => accuracyOf(plies.filter(p => p.color === c));
   const counts = { w: {}, b: {} };
   for (const p of plies) counts[p.color][p.cls] = (counts[p.color][p.cls] ?? 0) + 1;
   return { plies, accuracy: { w: accOf('w'), b: accOf('b') }, counts, opening };
@@ -321,7 +345,7 @@ export function phaseGrades(R) {
   const ph = phases(R), out = { w: {}, b: {} };
   for (const c of ['w', 'b']) for (const name of PHASES) {
     const ms = R.plies.filter((p, i) => p.color === c && ph[i] === name);
-    out[c][name] = !ms.length ? null : ms.every(p => p.cls === 'book') ? 'book' : gradeOf(ms.reduce((a, p) => a + p.acc, 0) / ms.length);
+    out[c][name] = !ms.length ? null : ms.every(p => p.cls === 'book') ? 'book' : gradeOf(accuracyOf(ms));
   }
   return out;
 }
@@ -329,7 +353,7 @@ export function phaseGrades(R) {
 // accuracy point above or below what's typical at that rating (chess.com's own model isn't public); refine if one is.
 export function gameRating(acc, rating) {
   if (!rating) return null;
-  const typical = 55 + rating * 0.013;
+  const typical = Math.max(62, 55 + rating * 0.013); // chess.com's own scores average 62 all the way from 100 to 1000
   const r = rating + Math.max(-600, Math.min(600, (acc - typical) * 40));
   return Math.round(Math.max(100, Math.min(3200, r)) / 10) * 10;
 }

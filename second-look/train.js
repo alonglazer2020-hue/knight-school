@@ -15,6 +15,8 @@ const line1 = (title, text) => `${title} ${text}`; // what say() will read out, 
 const cap = s => s[0].toUpperCase() + s.slice(1);
 const names = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
 
+const NAV = { first: 'To the start', prev: 'One move back', step: 'One move forward', last: 'To the end' };
+
 // Board, Eyes and speech, shared by every training screen. ask([[label, value, look]]) shows buttons and waits for one.
 export function stage(view, head = '') {
   view.innerHTML = `<section class="stage"><div class="peek">${eyes()}<div class="board"></div></div>
@@ -28,7 +30,7 @@ export function stage(view, head = '') {
   S.say = (...a) => say(S, ...a);
   S.look = sq => lookAt(sq ? S.board.at(sq) : null, view);
   S.ask = acts => Promise.race([S.gone, new Promise(res => {
-    S.q('.acts').innerHTML = acts.map(([t, v, c = '']) => `<button data-v="${v}" class="${c}"${v === 'prev' ? ' aria-label="One move back"' : v === 'step' ? ' aria-label="One move forward"' : ''}>${t}</button>`).join('');
+    S.q('.acts').innerHTML = acts.map(([t, v, c = '']) => `<button data-v="${v}" class="${c}"${NAV[v] ? ` aria-label="${NAV[v]}"` : ''}>${t}</button>`).join('');
     S.q('.acts').onclick = e => { const b = e.target.closest('button'); if (b) res(b.dataset.v); };
   })]);
   S.clear = () => { S.q('.acts').innerHTML = ''; };
