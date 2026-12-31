@@ -1,6 +1,7 @@
 // A full game against a bot, with a coach that stops you before a piece goes missing.
-import { stage, wait } from './train.js';
-import { arrow, ring, mood, snd } from './board.js';
+import { stage, wait, words } from './train.js';
+import { danger, ring, mood, snd } from './board.js';
+import { prepare } from '../js/coach.js';
 import { analyse, winPct } from '../js/engine.js';
 import { buildReview } from '../js/analysis.js';
 import { uciOf } from '../js/chessutil.js';
@@ -47,6 +48,7 @@ export async function play(view, { onLeave, home }) {
     if (!await setup() || !S.alive) return;
     secs = []; saves = 0; let res = null;
     S.say('Good luck.', me === 'w' ? 'Your move.' : 'I start.');
+    prepare('Second look. That was fast. What can I take now?'); prepare('Second look. Something is wrong with that move. What can I take now?');
     while (!res) {
       const c = b.chess;
       if (c.isGameOver()) { res = c.isCheckmate() ? (c.turn() === me ? 'L' : 'W') : 'D'; break; }
@@ -66,10 +68,11 @@ export async function play(view, { onLeave, home }) {
         if (p && DANGER.includes(p.tag) && ['mistake', 'blunder', 'miss'].includes(p.cls)) {
           snd('no'); S.say('Second look.', took < 3 ? 'That was fast. What can I take now?' : 'Something is wrong with that move. What can I take now?', 'wide');
           let a = await S.ask([['Take it back', 'back', 'go'], ['Show me', 'show'], ['Keep it', 'keep']]); if (!S.alive) return;
-          if (a === 'show') { const re = p.line[0]; b.marks([arrow(re, 'red')]); S.look(re.slice(2, 4)); S.say('There.', p.note, 'wide'); a = await S.ask([['Take it back', 'back', 'go'], ['Keep it', 'keep']]); if (!S.alive) return; }
+          if (a === 'show') { const re = p.line[0]; b.marks(danger(c.fen(), re)); S.look(re.slice(2, 4)); S.say('There.', words(p.note), 'wide'); a = await S.ask([['Take it back', 'back', 'go'], ['Keep it', 'keep']]); if (!S.alive) return; }
           if (a === 'back') { saves++; b.undo(); mood('', view); S.say('Good. Look again.', 'Check what each of my pieces can reach.'); continue; }
         }
-        S.say(p?.cls === 'great' || p?.cls === 'brilliant' ? 'Strong move.' : took < 3 && secs.length > 5 ? 'That was quick.' : 'OK.', took < 3 && secs.length > 5 ? 'Count to five before the next one.' : '', '');
+        const good = p?.cls === 'great' || p?.cls === 'brilliant', fast = took < 3 && secs.length > 5;
+        S.say(good ? 'Strong move.' : fast ? 'That was quick.' : 'OK.', !good && fast ? 'Count to five before the next one.' : '', good ? 'happy' : '', { quiet: !good });
       }
     }
     const c = b.chess, why = c.isCheckmate() ? 'By checkmate.' : c.isStalemate() ? 'Stalemate: a king with no moves that is not in check.' : c.isGameOver() ? 'Nobody can win this.' : 'You stopped early.';

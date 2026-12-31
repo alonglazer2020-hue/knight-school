@@ -67,6 +67,20 @@ export function road(games, prog = {}, lines = []) {
   return { steps, at, T, ready: games.length >= 5 };
 }
 
+// Coach text without chess shorthand: "Qxe4+ attacks" -> "Queen takes e4 attacks". `say` = spoken() from coach.js.
+const SAN = '(?:O-O(?:-O)?|[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|[a-h]x[a-h][1-8](?:=[QRBN])?|[a-h][1-8](?:=[QRBN])?)[+#]?';
+export const plain = (text, say) => say(text.replace(new RegExp(`(${SAN}) (?=${SAN}(?![a-z0-9]))`, 'g'), '$1, '))
+  .replace(/, check (?=[a-z])/g, ' ').replace(/\b(king|queen|rook|bishop|knight) (?=[a-h][1-8]\b)/g, '$1 to ').replace(/\b[a-h] takes\b/g, 'pawn takes')
+  .replace(/\b(king|queen|rook|bishop|knight|pawn) takes [a-h][1-8](?=(?: just)? takes\b)/g, 'the $1').replace(/\b([a-h][1-8]) promotes to (\w+)/g, 'pawn to $1 makes a $2')
+  .replace(/(^|[.!?] )([a-z])/g, (_, a, b) => a + b.toUpperCase());
+
+// Training days in a row, counting today or yesterday as the end.
+export function streak(days, now) {
+  const on = t => days[new Date(t).toDateString()]?.done;
+  let n = 0; for (let t = on(now) ? now : now - DAY; on(t); t -= DAY) n++;
+  return n;
+}
+
 // ---- spaced repetition: right = seen again after 1, 3, 7, 21 days; wrong = again tomorrow from the start ----
 const GAP = [1, 3, 7, 21];
 export const DAY = 864e5;
@@ -105,7 +119,7 @@ export function openings(games) {
   const kinds = [
     ['Vienna', g => g.c === 'w' && g.sans.startsWith('e4 e5 Nc3'), 1], ['Knight first (Nf3)', g => g.c === 'w' && g.sans.startsWith('e4 e5 Nf3')], ['Center push (d4 on move 2)', g => g.c === 'w' && g.sans.startsWith('e4 e5 d4')],
     ['Queen pawn (d4)', g => g.c === 'w' && g.sans.startsWith('d4')],
-    ['Caro-Kann (c6)', g => g.c === 'b' && g.sans.startsWith('e4 c6'), 1], ['d6 against e4', g => g.c === 'b' && g.sans.startsWith('e4 d6')], ['e5 against e4', g => g.c === 'b' && g.sans.startsWith('e4 e5')],
+    ['King’s Indian setup', g => g.c === 'b' && /^\S+ (d6|Nf6|g6)\b/.test(g.sans), 1], ['Caro-Kann (c6)', g => g.c === 'b' && g.sans.startsWith('e4 c6')], ['e5 against e4', g => g.c === 'b' && g.sans.startsWith('e4 e5')],
   ];
   return kinds.map(([name, f, keep]) => { const l = games.filter(f); return { name, keep: !!keep, c: l[0]?.c, n: l.length, w: l.filter(g => g.r === 'W').length, d: l.filter(g => g.r === 'D').length, l: l.filter(g => g.r === 'L').length }; }).filter(o => o.n >= 3);
 }

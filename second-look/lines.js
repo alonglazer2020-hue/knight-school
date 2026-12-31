@@ -9,32 +9,29 @@ export const LINES = [
     notes: { 2: 'The Vienna again.', 4: 'Point at f7, their weakest square.', 6: 'Attack g7 right away. Your queen is safe here.', 8: 'Now the queen looks at f7. Mate is a real threat.', 10: 'Bring the last knight out. It protects your other one.', 12: 'Open the last bishop. Castle next.' } },
   { id: 'scandi', side: 'w', group: 'vienna', name: 'When they play d5 at once', moves: 'e4 d5 exd5 Qxd5 Nc3 Qa5 d4 Nf6 Nf3 c6 Bd2',
     notes: { 2: 'Just take it.', 4: 'Develop and chase the queen: a free move.', 6: 'Take the whole center.', 8: 'Knight out.', 10: 'Your knight can now jump away and attack the queen.' } },
-  { id: 'caro-nf3', side: 'b', group: 'caro', name: 'Caro-Kann, early knight', moves: 'e4 c6 Nf3 d5 exd5 cxd5 d4 Nc6 Bb5 Nf6 O-O e6',
-    notes: { 1: 'The Caro-Kann. It gets d5 ready.', 3: 'Strike the center.', 5: 'Take back with the pawn, so your queen stays home.', 7: 'Knight out, watching d4.', 9: 'Other knight out.', 11: 'Open the bishop. Castle next.' } },
-  { id: 'caro-exchange', side: 'b', group: 'caro', name: 'Caro-Kann, they trade pawns', moves: 'e4 c6 d4 d5 exd5 cxd5 Bd3 Nc6 c3 Nf6 Bf4 Bg4',
-    notes: { 3: 'Strike the center.', 5: 'Take back with the pawn.', 7: 'Attack d4.', 9: 'Develop.', 11: 'Bishop out before you play e6, or it gets stuck.' } },
-  { id: 'caro-advance', side: 'b', group: 'caro', name: 'Caro-Kann, they push past', moves: 'e4 c6 d4 d5 e5 Bf5 Nf3 e6 Be2 Nd7 O-O Ne7',
-    notes: { 5: 'Bishop out first. This is the whole point of the Caro-Kann.', 7: 'Now close the door behind it.', 9: 'Knight out. Your c-pawn comes to c5 later to hit d4.', 11: 'This knight goes to g6 or f5.' } },
-  { id: 'caro-main', side: 'b', group: 'caro', name: 'Caro-Kann, they defend', moves: 'e4 c6 d4 d5 Nc3 dxe4 Nxe4 Bf5 Ng3 Bg6 Nf3 Nd7',
-    notes: { 5: 'Take the pawn.', 7: 'Bishop out, attacking the knight.', 9: 'Step back and stay on the long line.', 11: 'Stops their knight landing on e5.' } },
-  { id: 'caro-bc4', side: 'b', group: 'caro', name: 'Caro-Kann against the f7 attack', moves: 'e4 c6 Bc4 d5 exd5 cxd5 Bb3 Nc6 Nf3 Nf6',
-    notes: { 3: 'Hit the bishop. No quick mate on f7 for them.', 5: 'Take back, and hit the bishop again.', 7: 'Develop. You already stand well.', 9: 'Knight out. Castle soon.' } },
-  { id: 'vs-d4', side: 'b', group: 'other', name: 'Against d4', moves: 'd4 d5 c4 c6 Nf3 Nf6 e3 Bf5 Nc3 e6',
-    notes: { 1: 'Same idea as the Caro-Kann.', 3: 'Hold d5 with the c-pawn.', 5: 'Knight out.', 7: 'Bishop out before e6. Always.', 9: 'Now close the door. Same shape as your Caro-Kann.' } },
-  { id: 'vs-e3', side: 'b', group: 'other', name: 'Against e3 and quiet starts', moves: 'e3 d5 d4 Nf6 Nf3 Bf5 Bd3 e6 O-O c5',
-    notes: { 1: 'They left the center, so take it.', 3: 'Knight out.', 5: 'Bishop out before e6.', 7: 'If they trade bishops, you take back with the pawn.', 9: 'Push in the center.' } },
+  { id: 'kid-e4', side: 'b', group: 'kid', name: 'King’s Indian setup against e4', moves: 'e4 d6 d4 Nf6 Nc3 g6 Nf3 Bg7 Be2 O-O O-O c6',
+    notes: { 1: 'd6 first, not e6. It stops their pawn from chasing your knight later.', 3: 'Knight out, attacking e4.', 5: 'Make room for the bishop.', 7: 'The King’s Indian bishop. It looks down the whole long line.', 9: 'King safe. You reach this in almost every game.', 11: 'Now get ready to push e5 or b5 and fight back.' } },
+  { id: 'kid-d4', side: 'b', group: 'kid', name: 'The real King’s Indian', moves: 'd4 Nf6 c4 g6 Nc3 Bg7 e4 d6 Nf3 O-O Be2 e5 O-O Nc6 d5 Ne7',
+    notes: { 1: 'Against d4 the knight goes first.', 3: 'Make room for the bishop.', 5: 'Your best piece.', 7: 'Hold back their big center.', 9: 'King safe.', 11: 'The big moment: hit the center. If they take, you take back.', 13: 'Add more pressure on d4.', 15: 'Step away. Next comes f5 and an attack on their king.' } },
+  { id: 'kid-trade', side: 'b', group: 'kid', name: 'When they push e5 and trade queens', moves: 'Nf3 Nf6 d4 g6 Nc3 Bg7 e4 d6 e5 dxe5 dxe5 Qxd1+ Kxd1 Ng4',
+    notes: { 9: 'Take it. Their center is falling apart.', 11: 'Trade queens. Now their king is stuck in the middle.', 13: 'The knight must move, and here it attacks two pawns, f2 and e5. Not d5: they just take it there.' } },
+  { id: 'kid-bc4', side: 'b', group: 'kid', name: 'When they aim at f7', moves: 'e4 d6 Bc4 Nf6 Nc3 g6 Nf3 Bg7 O-O O-O d3 c6 Bg5 b5 Bb3 Nbd7',
+    notes: { 3: 'Hit e4 before they get going.', 7: 'Two moves from castling.', 9: 'Castle fast. Now king and rook both guard f7.', 11: 'Get ready to chase that bishop.', 13: 'Go away!', 15: 'Last knight out.' } },
+  { id: 'kid-quiet', side: 'b', group: 'kid', name: 'Against quiet starts', moves: 'e3 Nf6 d4 g6 Nf3 Bg7 Bd3 O-O O-O d6 c4 Nbd7 Nc3 e5',
+    notes: { 1: 'Same setup, whatever they do.', 7: 'King safe already.', 9: 'Get e5 ready.', 11: 'The knight supports the push.', 13: 'Hit the center. Always look for this push.' } },
+  { id: 'kid-london', side: 'b', group: 'kid', name: 'Against the London (bishop to f4)', moves: 'd4 Nf6 Bf4 g6 e3 Bg7 Nf3 O-O Be2 d6 O-O Nbd7 h3 Qe8',
+    notes: { 9: 'This pawn stops their bishop.', 11: 'Knight behind the push.', 13: 'The queen backs up e5. When it comes, it attacks their bishop.' } },
 ];
 export const GROUPS = {
   vienna: { name: 'Vienna Game', when: 'As White', why: 'Attacking, and few people at your level know what to do against it.' },
-  caro: { name: 'Caro-Kann', when: 'As Black against e4', why: 'Solid. The quick mates on f7 stop working.' },
-  other: { name: 'The same setup', when: 'As Black against everything else', why: 'Pawns on d5, c6 and e6, bishop out first. One shape to remember.' },
+  kid: { name: 'King’s Indian', when: 'As Black, every game', why: 'You already play it, and one setup works against everything: knight f6, pawn g6, bishop g7, pawn d6, castle. Against e4 start with d6.' },
 };
 // Picked for a specific problem. min = length in minutes.
 export const VIDEOS = {
   keep: { id: 'ibDX4ReEikQ', title: 'Building Habits, 0 to 500', by: 'chessbrah', why: 'A grandmaster plays at your level with simple rules. The first rule is not losing pieces.' },
   finish: { id: '1cBb010-yo4', title: 'Checkmate with king and queen', by: 'Chess Vibes', why: 'Five minutes. Stops the stalemates.' },
   vienna: { id: '4wX14c3obCQ', title: 'The Vienna Gambit in 9 minutes', by: 'ChessPage1', why: 'Your White opening.' },
-  caro: { id: '0p_881Nwoo4', title: 'The Caro-Kann in 8 minutes', by: 'ChessPage1', why: 'Your Black opening.' },
+  kid: { id: 'kK0cq6UBt1Y', title: 'The King’s Indian setup in 10 minutes', by: 'GothamChess', why: 'Your Black opening, against anything.' },
 };
 // Positions to win against the engine. You always have the winning side, White.
 export const FINISHES = [

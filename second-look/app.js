@@ -1,10 +1,12 @@
 // Second Look: pages, chess.com syncing and studying new games in the background.
 import * as store from './store.js';
-import { record, totals, road, session, mark, openings, DAY } from './study.js';
+import { record, totals, road, session, mark, openings, streak, DAY } from './study.js';
 import { LINES, GROUPS, VIDEOS, FINISHES } from './lines.js';
 import { Board, eyes, lookAt, arrow, ring } from './board.js';
-import { run, esc } from './train.js';
+import { run, esc, words } from './train.js';
 import { play } from './play.js';
+import { review } from './review.js';
+import { settings as voice, toggle, setVoice, speak, voiceNow, AI_VOICES } from '../js/coach.js';
 import { askView, hasKey } from './ask.js';
 import { parseGame, evaluateGame, buildReview } from '../js/analysis.js';
 import { analyseMany } from '../js/engine.js';
@@ -84,24 +86,27 @@ function headline(R) {
 }
 function today() {
   const G = games(), P = prog(), R = road(G, P, LINES), step = R.steps[R.at], [h, sub] = headline(R), d = store.get('days', {})[day()], S = session(G, P, LINES, FINISHES, Date.now());
+  const before = G.length >= 40 ? totals(G.slice(20, 40)) : null, days = streak(store.get('days', {}), Date.now()), newest = G[0], seen = newest && store.get('seen', []).includes(newest.u);
   const show = G.flatMap(g => g.pos.map(p => ({ ...p, opp: g.opp }))).find(p => p.k === 'safe' && p.bad), real = G.filter(g => day(g.t) === day()).length;
   const mins = Math.round(S.reduce((a, s) => a + (s.id === 'win' ? 3 : s.id === 'line' ? 2 : (s.items.length + (s.fresh ?? 0)) * 0.45), 0));
-  const O = openings(G), V = [VIDEOS[step.id === 'finish' ? 'finish' : 'keep'], VIDEOS[step.id === 'finish' ? 'keep' : 'finish'], VIDEOS.vienna, VIDEOS.caro];
+  const O = openings(G), V = [VIDEOS[step.id === 'finish' ? 'finish' : 'keep'], VIDEOS[step.id === 'finish' ? 'keep' : 'finish'], VIDEOS.vienna, VIDEOS.kid];
   const bar = o => `<li class="${o.keep ? 'keep' : ''}"><span>${o.name}</span><span class="wdl" role="img" aria-label="${o.w} won, ${o.d} drawn, ${o.l} lost"><i style="flex:${o.w}">${o.w || ''}</i><i style="flex:${o.d}">${o.d || ''}</i><i style="flex:${o.l}">${o.l || ''}</i></span></li>`;
   view.innerHTML = `<section class="hello"><div class="words"><h1>${h}</h1><p>${sub}</p>
-      <button class="go big start">${d?.done ? 'Train again' : `Start today’s training`}</button><p class="mins">${d?.done ? `Done for today: ${d.right} of ${d.total} right on the first try.` : `About ${mins} minutes`}</p><p class="syncing" role="status">${esc(sync.state)}</p></div>
+      <button class="go big start">${d?.done ? 'Train again' : `Start today’s training`}</button><p class="mins">${d?.done ? `Done for today: ${d.right} of ${d.total} right on the first try.` : `About ${mins} minutes`}${days > 1 ? ` ${days} days in a row.` : ''}</p><p class="syncing" role="status">${esc(sync.state)}</p></div>
     <div class="peek">${eyes()}<div class="board"></div><p class="cap"></p></div></section>
   <section class="plan"><h2>Today</h2><ol>${S.map(s => `<li class="${d?.done ? 'ok' : ''}"><b>${s.name}</b><span>${s.why}</span></li>`).join('')}
-    <li class="${real ? 'ok' : ''}"><b>One real game</b><span>${real ? `Played ${real} today. ` : ''}Play a 15 | 10 game on chess.com, not blitz. Five seconds before every move: what can they take?</span></li></ol></section>
-  <section class="road"><h2>Your road</h2><p>You move on when your last 20 games show it.</p><ol>${R.steps.map((s, i) => `<li class="${i < R.at ? 'ok' : i === R.at ? 'now' : ''}"><h3>${s.name}</h3><p>${s.rule}</p><dl><dt>${s.what}</dt><dd>${R.ready ? s.now : '–'}</dd><dt>goal</dt><dd>${s.goal}</dd></dl></li>`).join('')}</ol></section>
+    <li class="${real ? 'ok' : ''}"><b>One real game</b><span>${real ? `Played ${real} today. ` : ''}On chess.com pick 15 | 10 (15 minutes each, and 10 extra seconds per move). Before every move, five seconds: what can they take?</span></li>
+    ${newest ? `<li class="${seen ? 'ok' : ''}"><b>Review your last game</b><span>Against ${esc(newest.opp)}. I show you where it turned. <button class="rev">${seen ? 'Look again' : 'Review it'}</button></span></li>` : ''}</ol></section>
+  <section class="road"><h2>Your road</h2><p>You move on when your last 20 games show it.${before && R.ready ? ` You give away ${R.T.hungPer.toFixed(1)} pieces a game. In the 20 games before that it was ${before.hungPer.toFixed(1)}.` : ''}</p><ol>${R.steps.map((s, i) => `<li class="${i < R.at ? 'ok' : i === R.at ? 'now' : ''}"><h3>${s.name}</h3><p>${s.rule}</p><dl><dt>${s.what}</dt><dd>${R.ready ? s.now : '–'}</dd><dt>goal</dt><dd>${s.goal}</dd></dl></li>`).join('')}</ol></section>
   <section class="opens"><h2>What to play</h2><div class="reps">${Object.entries(GROUPS).map(([k, g]) => `<article><h3>${g.name}</h3><p><b>${g.when}.</b> ${g.why}</p><button data-g="${k}">Practise the ${LINES.filter(l => l.group === k).length} lines</button></article>`).join('')}</div>
     ${O.length ? `<h3>How your openings score</h3><p class="key"><i></i>won <i></i>drawn <i></i>lost</p><ul class="bars">${O.map(bar).join('')}</ul>` : ''}</section>
   <section class="vids"><h2>Worth watching</h2><ul>${V.map(v => `<li><a href="${link(v)}" target="_blank" rel="noopener">${v.title}</a><span>${v.by}. ${v.why}</span></li>`).join('')}</ul></section>`;
   view.querySelector('.start').onclick = () => go('train');
   view.querySelectorAll('[data-g]').forEach(b => { b.onclick = () => { store.set('pick', { g: b.dataset.g }); go('drill'); }; });
+  view.querySelector('.rev')?.addEventListener('click', () => { store.set('pick', { u: newest.u }); go('review'); });
   const b = new Board(view.querySelector('.hello .board')), p = show ?? { fen: '6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1', mv: 'a1a8' };
-  b.load(p.fen, { view: p.fen.split(' ')[1], free: false }); b.marks(show ? [arrow(p.mv), ring(p.re.slice(2, 4))] : [arrow(p.mv)]);
-  view.querySelector('.cap').textContent = show ? `Your game against ${p.opp}, move ${p.n}. ${p.note}` : 'Checkmate in one.';
+  b.load(p.fen, { view: p.fen.split(' ')[1], free: false }); b.marks(show ? [arrow(p.mv), arrow(p.re, 'red'), ring(p.re.slice(2, 4))] : [arrow(p.mv)]);
+  view.querySelector('.cap').textContent = show ? `Your game against ${p.opp}, move ${p.n}. ${words(p.note)}` : 'Checkmate in one.';
 }
 
 // Fresh puzzles from Lichess (free, public domain), matched to where you are on the road.
@@ -138,26 +143,48 @@ async function drill() {
   const r = await run(view, [part], hooks); if (r) finished(r, k.g ? 'Use it in your next game.' : 'That game is fixed.', 'What you missed comes back in your daily training.');
 }
 
+// A real game, move by move. The moves come fresh from chess.com, so they don't fill up this device.
+async function reviewPage() {
+  const u = store.get('pick', null)?.u, g = store.get('games', {})[u]; if (!g) return go('games');
+  view.innerHTML = '<p class="wait">Getting the game…</p>';
+  try {
+    const d = new Date(g.t), pgn = (await api(`/games/${d.getUTCFullYear()}/${String(d.getUTCMonth() + 1).padStart(2, '0')}`)).games.find(x => x.url === u)?.pgn;
+    if (!pgn) throw new Error('missing');
+    book ??= await (await fetch('vendor/openings.json')).json();
+    if (location.hash !== '#review') return;
+    await review(view, g, pgn, { ...hooks, book, fix: () => go('drill'), back: () => go('games'), onSeen: x => { const s = store.get('seen', []); if (!s.includes(x)) store.set('seen', [...s, x].slice(-200)); } });
+  } catch (e) {
+    if (location.hash !== '#review') return;
+    view.innerHTML = `<section class="games"><h1>I couldn’t open that game.</h1><p>${/engine/.test(e.message) ? esc(e.message) : 'chess.com didn’t answer. Check your internet and try again.'}</p><div class="row"><button class="go again">Try again</button></div></section>`;
+    view.querySelector('.again').onclick = reviewPage;
+  }
+}
+
 function gamesPage() {
   const G = games();
   view.innerHTML = `<section class="games"><h1>Your games</h1><p class="syncing" role="status">${esc(sync.state)}</p>${G.length ? `<ul>${G.slice(0, 40).map(g => {
-    const n = g.pos.filter(p => p.k !== 'safe' || p.bad).length, bits = [g.top >= 90 && g.r !== 'W' && '<b>You were winning this</b>', g.hung && `gave away ${g.hung} piece${g.hung > 1 ? 's' : ''}`, g.m1 > g.m1f && `missed ${g.m1 - g.m1f} mate${g.m1 - g.m1f > 1 ? 's' : ''} in one`].filter(Boolean);
-    return `<li><i class="r ${g.r}">${{ W: 'Won', D: 'Draw', L: 'Lost' }[g.r]}</i><div><a href="${esc(g.u)}" target="_blank" rel="noopener">${esc(g.opp)} (${g.oppR})</a><span>${bits.join(', ') || 'No big slips'}</span></div>${n ? `<button data-u="${esc(g.u)}">Fix ${n}</button>` : ''}</li>`; }).join('')}</ul>` : '<p>Nothing here yet. I’m still reading your games.</p>'}</section>`;
-  view.querySelectorAll('[data-u]').forEach(b => { b.onclick = () => { store.set('pick', { u: b.dataset.u }); go('drill'); }; });
+    const bits = [g.top >= 90 && g.r !== 'W' && '<b>You were winning this</b>', g.hung && `gave away ${g.hung} piece${g.hung > 1 ? 's' : ''}`, g.m1 > g.m1f && `missed ${g.m1 - g.m1f} mate${g.m1 - g.m1f > 1 ? 's' : ''} in one`].filter(Boolean);
+    return `<li><i class="r ${g.r}">${{ W: 'Won', D: 'Draw', L: 'Lost' }[g.r]}</i><div><a href="${esc(g.u)}" target="_blank" rel="noopener">${esc(g.opp)} (${g.oppR})</a><span>${bits.join(', ') || 'No big slips'}</span></div><button data-u="${esc(g.u)}">Review</button></li>`; }).join('')}</ul>` : '<p>Nothing here yet. I’m still reading your games.</p>'}</section>`;
+  view.querySelectorAll('[data-u]').forEach(b => { b.onclick = () => { store.set('pick', { u: b.dataset.u }); go('review'); }; });
 }
 function me() {
   view.innerHTML = `<section class="games me"><h1>Settings</h1><p>Studying the chess.com games of <b>${esc(user())}</b>. ${games().length} games studied on this device. Your training progress is saved on this device only.</p>
-    <div class="row"><button class="snd">Sound: ${store.get('sound', true) ? 'on' : 'off'}</button>${hasKey() ? '<button class="key">Change AI key</button>' : ''}<button class="out">Use another username</button></div></section>`;
+    <h2>Coach’s voice</h2><p>It runs on your device. The first time it downloads about 60 MB, so use Wi-Fi.</p>
+    <div class="row"><button class="voc">Voice: ${voice.voice ? 'on' : 'off'}</button><select aria-label="Which voice">${AI_VOICES.filter(v => !v[2]).map(([id, n]) => `<option value="ai:${id}"${voiceNow() === 'ai:' + id ? ' selected' : ''}>${n}</option>`).join('')}</select><button class="test">Test voice</button></div><p class="vstatus" role="status"></p>
+    <h2>Other</h2><div class="row"><button class="snd">Sound: ${store.get('sound', true) ? 'on' : 'off'}</button>${hasKey() ? '<button class="key">Change AI key</button>' : ''}<button class="out">Use another username</button></div></section>`;
+  const test = () => speak('Hi, I’m your coach. Take a second look before you move.', { force: true });
+  view.querySelector('.voc').onclick = () => { toggle('voice'); me(); }; view.querySelector('.test').onclick = test;
+  view.querySelector('select').onchange = e => { setVoice(e.target.value, voice.rate); if (voice.voice) test(); };
   view.querySelector('.snd').onclick = () => { store.set('sound', !store.get('sound', true)); me(); };
   view.querySelector('.key')?.addEventListener('click', () => { store.set('key', ''); go('ask'); }); // '' also hides Knight School's key
-  let sure = false; view.querySelector('.out').onclick = e => { if (!sure) { sure = true; e.target.textContent = 'This clears your progress here. Sure?'; return; } for (const k of ['user', 'games', 'prog', 'days', 'stats', 'chat', 'at', 'pick']) store.del(k); go('today'); };
+  let sure = false; view.querySelector('.out').onclick = e => { if (!sure) { sure = true; e.target.textContent = 'This clears your progress here. Sure?'; return; } for (const k of ['user', 'games', 'prog', 'days', 'stats', 'chat', 'at', 'pick', 'seen', 'met']) store.del(k); go('today'); };
 }
 function facts() { // what the AI is told
   const G = games(), R = road(G, prog(), LINES), T = R.T, s = store.get('stats', {});
   return `Ratings on chess.com: rapid ${s.rapid ?? '?'}, blitz ${s.blitz ?? '?'}, bullet ${s.bullet ?? '?'}.
 Last ${T.n} games: clearly winning in ${T.had}, won ${T.won} of those. Gives away ${T.hungPer.toFixed(1)} pieces a game. Finds ${pct(T.mateRate)} of mates in one. About ${T.secs == null ? '?' : Math.round(T.secs)} seconds a move.
 Now working on: ${R.steps[R.at].name}. Rule: ${R.steps[R.at].rule}
-Openings to play: Vienna Game as White, Caro-Kann against e4, the same d5-c6-e6 setup against everything else.
+Openings to play: Vienna Game as White. As Black the King's Indian setup against everything (they like it and already play it): Nf6, g6, Bg7, d6, castle, then e5. Against e4 it starts with d6, not e6.
 Opening results: ${openings(G).map(o => `${o.name}: ${o.w} won, ${o.d} drawn, ${o.l} lost`).join('; ') || 'none yet'}.
 Newest games: ${G.slice(0, 8).map(g => `${{ W: 'won', D: 'drew', L: 'lost' }[g.r]} as ${g.c === 'w' ? 'White' : 'Black'} vs ${g.opp} (${g.sans}; gave away ${g.hung}, ${g.how})`).join('; ')}.`;
 }
@@ -165,7 +192,7 @@ Newest games: ${G.slice(0, 8).map(g => `${{ W: 'won', D: 'drew', L: 'lost' }[g.r
 function route() {
   leave?.(); leave = null; paint(); scrollTo(0, 0);
   if (!user()) return welcome();
-  ({ '#train': train, '#drill': drill, '#play': () => play(view, { ...hooks, home: () => go('today') }), '#games': gamesPage, '#ask': () => askView(view, facts), '#me': me }[location.hash] ?? today)();
+  ({ '#train': train, '#drill': drill, '#review': reviewPage, '#play': () => play(view, { ...hooks, home: () => go('today') }), '#games': gamesPage, '#ask': () => askView(view, facts), '#me': me }[location.hash] ?? today)();
 }
 addEventListener('hashchange', route);
 route();

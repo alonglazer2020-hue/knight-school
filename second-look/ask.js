@@ -38,7 +38,7 @@ export function askView(view, facts) {
     const log = view.querySelector('.log'); log.insertAdjacentHTML('beforeend', '<p class="model">Thinking…</p>'); log.lastChild.scrollIntoView({ block: 'end' }); mood('shut');
     try {
       const a = await gemini(`You are the coach in Second Look, a free chess trainer. You coach one beginner. Answer in 2 to 5 short sentences in very simple English; use "- " lines only for a plan. Be honest and kind.
-Only use facts below for claims about their games. Never invent moves or variations. The trainer has: Today (their session), Play (bot with a coach), Games (their mistakes to replay).\n\n${facts()}`, chat.slice(-12));
+Only use facts below for claims about their games. Never invent moves or variations. The trainer has: Today (their session), Play (bot with a coach), Games (their real games reviewed move by move).\n\n${facts()}`, chat.slice(-12));
       store.set('chat', [...chat, { r: 'model', t: a }].slice(-40));
     } catch (e) { store.set('chat', [...chat, { r: 'model', t: e.message }].slice(-40)); }
     mood(''); if (view.querySelector('.ask')) { draw(); view.querySelector('.log')?.lastElementChild?.scrollIntoView({ block: 'end' }); }

@@ -2,6 +2,8 @@
 import { Chessground } from '../vendor/chessground.js';
 import { Chess } from '../vendor/chess.js';
 import { toMoveArg } from '../js/chessutil.js';
+import { CLASSES } from '../js/analysis.js';
+import { iconPaths } from '../js/icons.js';
 import { get } from './store.js';
 
 const b = (key, color) => ({ key, color, opacity: 0.9, lineWidth: 11 });
@@ -41,6 +43,16 @@ export class Board {
 }
 export const arrow = (uci, brush = 'blue') => ({ orig: uci.slice(0, 2), dest: uci.slice(2, 4), brush });
 export const ring = (sq, brush = 'red') => ({ orig: sq, brush });
+
+// The grade of a move, in the corner of its square.
+export const badge = (sq, cls) => { const c = CLASSES[cls]; return { orig: sq, customSvg: { html: `<circle cx="84" cy="16" r="19" fill="${c.color}" stroke="#fff" stroke-width="3"/>${c.icon ? `<svg x="71" y="3" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="${c.ink}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">${iconPaths(c.icon)}</svg>` : `<text x="84" y="24" text-anchor="middle" font-size="24" font-weight="800" font-family="Gabarito, sans-serif" fill="${c.ink}">${c.sym}</text>`}` } }; };
+// Their answer in red, and rings on what it hits. played = the answer is already on the board.
+const BIG = { n: 3, b: 3, r: 5, q: 9, k: 99 };
+export function danger(fen, uci, played = false) {
+  const c = new Chess(fen), m = c.move(toMoveArg(uci)), hit = c.board().flat().filter(x => x && x.color !== m.color && BIG[x.type] && c.attackers(x.square, m.color).includes(m.to));
+  const fork = !BIG[m.captured] && hit.length > 1 ? hit : [];
+  return [...(played ? [] : [arrow(uci, 'red')]), ...(m.captured && !fork.length ? [ring(m.to)] : []), ...fork.map(x => (played ? arrow(m.to + x.square, 'red') : ring(x.square)))];
+}
 
 // ---- sounds ----
 let ac = null; const buf = {};
