@@ -187,7 +187,7 @@ function reason(m, fenBefore, E0, E1, bestSan, P, before, after, ply, moves, pli
   }
   if (t1?.mate != null && Math.sign(t1.mate) === -sg) {
     const l = playLine(m.after, t1.pv, Math.min(5, 2 * Math.abs(t1.mate) - 1));
-    return { tag: 'allowed-mate', text: `This walks into checkmate in ${Math.abs(t1.mate)}: ${l.sans.join(' ')}.`, fix };
+    return { tag: 'allowed-mate', text: `This walks into checkmate in ${Math.abs(t1.mate)}${Math.abs(t1.mate) < 3 ? `: ${l.sans.join(' ')}` : ''}.`, fix };
   }
   if (t1?.pv?.length && A.net <= -2 && cost >= 2) {
     const c = new Chess(m.after), reply = c.move(toMoveArg(t1.pv[0]));
@@ -390,8 +390,9 @@ export function buildReview(game, evals, myColor, openings = {}) {
     else if (cls === 'good') { note = why ? `${cap(why)}.` : 'Perfectly playable.'; fix = `${bestSan ?? 'Another move'} was a little stronger${bestWhy && bestWhy !== why ? `: ${bestWhy}` : ''}.`; }
     else if (FINE[cls]) note = why ? `${cap(why)}.` : FINE[cls][i % 3];
     if (['best', 'excellent', 'good', 'forced'].includes(cls) && best) { // a fine move that still loses something: say that it isn't to blame
-      const l = lostAnyway(fens[i], best, follow(fens[i], [uci, ...(E1.lines[0]?.pv ?? [])], me), follow(fens[i], E0.lines[0]?.pv ?? [], me), me, i, plies, P);
+      const B = follow(fens[i], E0.lines[0]?.pv ?? [], me), l = lostAnyway(fens[i], best, follow(fens[i], [uci, ...(E1.lines[0]?.pv ?? [])], me), B, me, i, plies, P), g = !l && given(m, E1.lines[0]?.pv?.[0], E1.lines[0]?.pv?.[1]);
       if (l) note = `${cls === 'forced' ? note : cls === 'best' ? `The best ${P.you} can do here.` : 'A fine way out.'} ${l.text}`;
+      if (g) note += ` ${sanOf(m.after, E1.lines[0].pv[0])} takes ${P.your} ${NAME[g.type]}, but ${B.lost.some(x => x.home === g.home) ? 'it could not be saved' : uci === best ? 'everything else was worse' : `it barely changes ${P.your} chances`}.`;
     }
     if (BAD.includes(cls)) {
       const r = reason(m, fens[i], E0, E1, bestSan ?? 'another move', P, before, after, i, moves, plies);
@@ -407,6 +408,49 @@ export function buildReview(game, evals, myColor, openings = {}) {
   const counts = { w: {}, b: {} };
   for (const p of plies) counts[p.color][p.cls] = (counts[p.color][p.cls] ?? 0) + 1;
   return { plies, accuracy: { w: accOf('w'), b: accOf('b') }, counts, opening };
+}
+
+// ---- "Is this move safe?" ---- Safe means: they can't win a piece or mate you. That is a different question from "is it a good move?":
+// the best move can still lose a piece that was lost anyway. e0 and e1 are the engine results before and after the move.
+// They take a piece for less than it is worth. Only an answer that takes or checks right away makes up for it: the engine often shows
+// "you win it back later" in a lost position, just because the other side has better things to do than save its piece.
+function given(m, reply, next) {
+  const c = new Chess(m.after), r = reply && new Chess(m.after).move(toMoveArg(reply)); if (!r?.captured || VAL[r.captured] < 3) return null;
+  if (exchange(c, r.to) - (m.captured ? VAL[m.captured] : 0) < 2) return null;
+  const d = new Chess(r.after), y = next && d.move(toMoveArg(next)); return y && (y.captured || d.inCheck()) ? null : { type: r.captured, home: r.to === m.to ? m.from : r.to, k: 1 };
+}
+export function judge(fen, uci, e0, e1, known = false) { // known = we already know it loses something
+  const m = new Chess(fen).move(toMoveArg(uci)), c = new Chess(m.after), sg = m.color === 'w' ? 1 : -1, t1 = e1.lines[0];
+  const p = buildReview({ moves: [m], fens: [fen, m.after] }, [e0, e1], m.color).plies[0], fine = !BAD.includes(p.cls);
+  const A = follow(fen, [uci, ...(t1?.pv ?? [])], m.color), now = given(m, t1?.pv?.[0], t1?.pv?.[1]), x = now ?? A.lost.filter(a => a.k <= 5).sort((a, b) => VAL[b.type] - VAL[a.type])[0], got = m.captured ? VAL[m.captured] : 0;
+  const mated = t1?.mate != null && Math.sign(t1.mate) === -sg, on = x && (x.home === m.from ? m.to : x.home);
+  const bad = mated || !!now || !!x && (A.net <= -3 || (A.net <= -2 && c.get(on)?.color === m.color && exchange(c, on) - got >= 2));
+  const too = x && follow(fen, e0.lines[0]?.pv ?? [], m.color).lost.some(b => b.home === x.home);
+  const still = bad && fine ? `${uci === p.best ? 'It was still your best move' : 'It was still a good move'}: ${too ? `the ${NAME[x.type]} could not be saved` : uci === p.best ? 'everything else was worse' : 'it barely changes your chances'}.` : '';
+  const why = p.best && idea(fen, p.best, 20), top = `${p.bestSan}${why ? `: ${why}` : ''}.`;
+  return { bad, still, cls: p.cls, best: p.best, bestSan: p.bestSan, fix: !p.best ? '' : uci === p.best ? (known ? 'By then there was no better move.' : bad ? '' : 'This was also the best move.') : !fine ? p.fix : known ? `Better was ${top}` : `${bad ? '' : 'A good move. '}The very best was ${top}` };
+}
+// What really happens after a reply someone is worried about? { wins, text }, seen from the player who made the move `uci`. e2 = the engine after the reply.
+export function threat(fen, uci, reply, e2) {
+  const m = new Chess(fen).move(toMoveArg(uci)), c = new Chess(m.after), r = c.move(toMoveArg(reply)), sg = m.color === 'w' ? 1 : -1, t = e2.lines[0];
+  if (c.isCheckmate()) return { wins: true, text: `${r.san} is checkmate.` };
+  if (t?.mate != null && Math.sign(t.mate) === -sg) return { wins: true, text: `${r.san} leads to checkmate.` };
+  const N = follow(fen, [uci, reply, ...(t?.pv ?? [])], m.color), big = r.captured && VAL[r.captured] >= 3, takes = r.captured && `${r.san} takes your ${NAME[r.captured]}`;
+  if (N.net <= -2 || given(m, reply, t?.pv?.[0])) { const x = N.lost[0]; return { wins: true, text: big ? `${takes}.` : `After ${r.san}, you lose ${x ? `the ${NAME[x.type]}` : amount(-N.net)}.` }; }
+  if (t?.mate != null) return { wins: false, text: `${takes || `They can play ${r.san}`}, but then you have checkmate.` };
+  const y = t?.pv?.[0] && c.move(toMoveArg(t.pv[0])), why = y && idea(y.before, t.pv[0], 20);
+  if (r.captured && y?.captured && y.to === r.to) return { wins: false, text: `${takes}, but then ${y.san} takes back.` };
+  if (big && y?.captured && VAL[y.captured] >= 3) return { wins: false, text: `${takes}, but then ${y.san} takes their ${NAME[y.captured]}.` };
+  if (big && m.captured) return { wins: false, text: `${takes}, but you just took their ${NAME[m.captured]}. So you come out fine.` };
+  if (big) return { wins: false, text: `${takes}, but you win it back in a few moves${y ? `, starting with ${y.san}` : ''}.` };
+  if (r.captured) return { wins: false, text: `${takes}. That is only one pawn, not a piece.` };
+  return { wins: false, text: `They can play ${r.san}, but it wins nothing.${y ? ` You answer ${y.san}${why ? `: ${why}` : ''}.` : ''}` };
+}
+// The capture that makes a safe move look unsafe, or null.
+export function tempting(fen, uci) {
+  const m = new Chess(fen).move(toMoveArg(uci)), c = new Chess(m.after), x = pieces(c, m.color).filter(p => VAL[p.type] >= 3 && c.isAttacked(p.square, c.turn())).sort((a, b) => exchange(c, b.square) - exchange(c, a.square) || VAL[b.type] - VAL[a.type])[0];
+  const by = x && c.moves({ verbose: true }).filter(k => k.to === x.square).sort((a, b) => (VAL[a.piece] || 99) - (VAL[b.piece] || 99))[0];
+  return by ? uciOf(by) : null;
 }
 
 // ---- Overview numbers, like chess.com's review screen ----

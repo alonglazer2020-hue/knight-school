@@ -4,7 +4,8 @@ import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
-import { parseGame, buildReview, evaluateGame, sacrifice, materialOf, phaseGrades, gameRating, accuracyOf, CLASSES } from '../js/analysis.js';
+import { Chess } from '../vendor/chess.js';
+import { parseGame, buildReview, evaluateGame, sacrifice, materialOf, phaseGrades, gameRating, accuracyOf, judge, threat, tempting, CLASSES } from '../js/analysis.js';
 
 const sf = spawn(process.execPath, [fileURLToPath(new URL('../vendor/stockfish.js', import.meta.url))]);
 let buf = '', waiter = null;
@@ -78,6 +79,19 @@ show(sk);
 assert.match(at(sk, 0, 'Ke4').note, /skewer/); assert.match(at(sk, 0, 'Ke4').fix, /^Better was /);
 assert.match(at(sk, 2, 'Kd3').note, /rook on h4 was lost already, because you had to answer the check\. The real slip was one move earlier, with Ke4/);
 assert.doesNotMatch(at(sk, 2, 'Kd3').note, /hanging|leaves it/); assert.equal(at(sk, 2, 'Kd3').tag === 'hung', false);
+
+// "Safe or not?" From a real game: the knight is trapped on h8. Ng6 is the best move, but the queen just takes it, so it is not safe.
+const two = async (fen, uci) => { const c = new Chess(fen); c.move({ from: uci.slice(0, 2), to: uci.slice(2, 4) }); return [await analyse(fen, { depth: 16 }), await analyse(c.fen(), { depth: 16 })]; };
+const after = async (fen, ...ucis) => { const c = new Chess(fen); for (const u of ucis) c.move({ from: u.slice(0, 2), to: u.slice(2, 4) }); return analyse(c.fen(), { depth: 14 }); };
+const trapped = 'rnb1kb1N/ppp4q/6p1/2n5/2p5/8/PPPP1PPP/RNB2K1R w q - 0 10', j1 = judge(trapped, 'h8g6', ...await two(trapped, 'h8g6')), t1 = threat(trapped, 'h8g6', 'h7g6', await after(trapped, 'h8g6', 'h7g6'));
+console.log('trapped knight', j1, t1);
+assert.ok(j1.bad && t1.wins); assert.equal(t1.text, 'Qxg6 takes your knight.'); assert.match(j1.still, /still .* move/);
+const rv = await run('1. e4 e5 2. Bc4 Nf6 3. Nf3 Nxe4 4. Nxe5 Nc5 5. Nxf7 Qe7+ 6. Kf1 d5 7. Nxh8 dxc4 8. Qh5+ g6 9. Qxh7 Qxh7 10. Nxg6 Qxg6 *', 'w');
+console.log('review of the trapped knight', rv.plies[18].cls, rv.plies[18].note); assert.match(rv.plies[18].note, /Qxg6 takes your knight, but/);
+// A guarded knight is safe, and the reason says so.
+const guarded = '4k3/3q4/8/8/8/4PN2/5PPP/3R2K1 w - - 0 1', j2 = judge(guarded, 'f3d4', ...await two(guarded, 'f3d4')), t2 = threat(guarded, 'f3d4', 'd7d4', await after(guarded, 'f3d4', 'd7d4'));
+console.log('guarded knight', j2, t2, tempting(guarded, 'f3d4'));
+assert.ok(!j2.bad && !t2.wins); assert.match(t2.text, /takes back/); assert.equal(tempting(guarded, 'f3d4'), 'd7d4');
 
 // Legal's mate gives up the queen by moving another piece; an even trade or a queen that was already hanging is no sacrifice.
 const lastOf = pgn => parseGame(pgn).moves.at(-1);

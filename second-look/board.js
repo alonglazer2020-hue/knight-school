@@ -47,7 +47,7 @@ export class Board {
   }
   load(fen, { view, free = true, last } = {}) {
     this.mine = []; this.chess.load(fen); this.free = free; this.last = last;
-    if (view) this.cg.set({ orientation: side(view) });
+    if (view) this.view = view, this.cg.set({ orientation: side(view) });
     this.cg.state.dom.bounds.clear(); this.draw();
   }
   square(e) {
@@ -76,6 +76,7 @@ export class Board {
   lock(on = true) { this.free = !on; this.draw(); }
   // the coach's own arrows, rings and grades
   marks(list) {
+    this.list = list;
     this.shown = list.filter(x => x.dest); this.cg.setAutoShapes(list.filter(x => !x.dest));
     const g = list.find(x => x.grade)?.grade; this.el.classList.toggle('tint', !!g); if (g) this.el.style.setProperty('--grade', CLASSES[g].color); // colour the move's squares like its grade
     this.ink();

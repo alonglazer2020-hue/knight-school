@@ -1,6 +1,6 @@
 // Game review in the same order and with the same words as chess.com: a report (accuracy, grades, game rating), then the coach
 // walks you through the key moves with Show, Best, Retry and Next.
-import { stage, find, wait, words } from './train.js';
+import { stage, find, showBest, wait, words } from './train.js';
 import { arrow, badge, danger, gradeIcon, snd } from './board.js';
 import { analyseMany, winPct, cancel } from '../js/engine.js';
 import { parseGame, evaluateGame, buildReview, phaseGrades, gameRating, CLASSES, PHASES } from '../js/analysis.js';
@@ -87,9 +87,8 @@ export async function review(view, g, pgn, { onLeave, onSeen, fix, back, book })
   const bubble = (cls, title, l) => { S.q('.say h2').innerHTML = `${gradeIcon(cls)}<span>${esc(title.replace(/\.$/, ''))}</span><i class="${winPct(l) >= 50 ? 'w' : 'b'}">${score(l)}</i>`; };
   const talk = (quiet = false) => {
     const p = P[i]; if (!p) return S.say('The start.', 'Press Next for the first key move.', '', { quiet: true });
-    const [head, note, fix] = lines(i), text = [note, fix].filter(Boolean).join(' '), bad = SLIP.includes(p.cls);
-    S.say(head, text, bad ? (mine(p) ? 'wide' : 'happy') : p.cls === 'inaccuracy' ? '' : 'happy', { quiet }); bubble(p.cls, head, ev[i + 1].lines[0]);
-    if (fix) S.q('.say p').innerHTML = `${esc(note)}<span class="fix">${gradeIcon('best')}<span>${esc(fix)}</span></span>`;
+    const [head, note, fix] = lines(i), bad = SLIP.includes(p.cls);
+    S.say(head, note, bad ? (mine(p) ? 'wide' : 'happy') : p.cls === 'inaccuracy' ? '' : 'happy', { quiet, fix }); bubble(p.cls, head, ev[i + 1].lines[0]);
     if (!quiet && mine(p)) { if (p.cls === 'blunder') snd('no'); else if (['brilliant', 'great'].includes(p.cls)) snd('yes'); }
   };
   const goTo = async j => { // play the moves in between, so nothing teleports
@@ -139,9 +138,7 @@ export async function review(view, g, pgn, { onLeave, onSeen, fix, back, book })
       else if (a === 'show') { await show(s); if (!S.alive) return; busy(false); const r = await pick([['Back to the game', 'back', 'go']]); if (!S.alive) return; if (r === 'report') continue review; if (typeof r === 'number') i = r; draw(); if (typeof r === 'number') talk(true); }
       else if (a === 'retry') { busy(true); bar(ev[i].lines[0]); await find(S, { fen: game.fens[i], best: p.best, ask: 'What was better here?', u: g.u, done: words(p.fix) }); if (!S.alive) return; draw(); first = 'next'; }
       else if (a === 'best') {
-        S.clear(); bar(ev[i].lines[0]); b.load(game.fens[i], { view: g.c, free: false }); b.marks([arrow(p.best, 'green')]); await wait(700); if (!S.alive) return;
-        b.play(p.best); b.marks([badge(p.best.slice(2, 4), 'best')]); S.look(p.best.slice(2, 4)); S.say(`${p.bestSan} is best.`, words((p.fix ?? '').replace(/^Better was [^:.]*[:.]\s*/, '')), ''); bubble('best', `${p.bestSan} is best`, ev[i].lines[0]);
-        if (/gets ready|few moves/.test(p.fix)) for (const u of ev[i].lines[0].pv.slice(1, /few moves/.test(p.fix) ? 5 : 3)) { await wait(1100); if (!S.alive) return; b.play(u); b.marks([arrow(u, 'green')]); S.look(u.slice(2, 4)); } // the reason comes two moves later
+        bar(ev[i].lines[0]); await showBest(S, { fen: game.fens[i], best: p.best, name: p.bestSan, fix: p.fix, pv: ev[i].lines[0].pv }, () => bubble('best', `${p.bestSan} is best`, ev[i].lines[0])); if (!S.alive) return;
         const r = await pick([['Back to the game', 'back', 'go']]); if (!S.alive) return; if (r === 'report') continue review; if (typeof r === 'number') i = r; draw(); talk(true);
       } else if (a === 'next') {
         if (nk != null) { await goTo(nk); if (!S.alive) return; talk(); }
