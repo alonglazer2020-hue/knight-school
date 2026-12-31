@@ -29,6 +29,12 @@
         "value": "overpass",
         "createdAt": "2026-11-21T14:58:30.181Z",
         "reason": "owner kept the Midnight look (Overpass) in Settings > Look; documented in DESIGN.md > Looks"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "gabarito",
+        "createdAt": "2026-12-31T15:11:17.372Z",
+        "reason": "Claude's choice: Second Look is a separate app the user asked to have an all-new look; DESIGN.md describes Knight School"
       }
     ]
   }
