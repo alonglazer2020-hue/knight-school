@@ -19,7 +19,7 @@ const say = (S, title, text = '', m = '', { quiet = false, fix = '' } = {}) => {
   mood(m, S.el); if (quiet) hush(); else speak([title, text, fix].filter(Boolean).join(' '));
 };
 const line1 = (title, text) => `${title} ${text}`; // what say() will read out, to get it ready early
-const cap = s => s[0].toUpperCase() + s.slice(1);
+const cap = s => s.charAt(0).toUpperCase() + s.slice(1); // '' stays ''
 const names = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
 
 const NAV = { first: 'To the start', prev: 'One move back', step: 'One move forward', last: 'To the end' };
