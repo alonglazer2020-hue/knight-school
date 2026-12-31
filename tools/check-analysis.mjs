@@ -49,7 +49,7 @@ assert.equal(by('Be2').tag, 'allowed-mate');
 assert.ok(['best', 'great', 'brilliant'].includes(by('Nf3#').cls));
 assert.ok(r1.accuracy.b > r1.accuracy.w);
 // The coach says why: what is lost, and what a good move does.
-assert.match(by('Nxf7').note, /you lose a rook/);
+assert.match(by('Nxf7').note, /you lose the rook/);
 assert.match(by('Nf3#').note, /checkmate/);
 assert.ok(by('Nxf7').line.length > 0, 'keeps the line after the move for "Show why"');
 
@@ -71,6 +71,13 @@ assert.ok(!['mistake', 'blunder', 'miss'].includes(at(r3, 28, 'Bxd7+').cls), 'Bx
 assert.doesNotMatch(at(r3, 7, 'Bxf3').note, /hang|takes your|takes their/, 'Bxf3 is a trade');
 assert.ok(r3.accuracy.w > r3.accuracy.b);
 for (const p of r3.plies.filter(p => p.fix && p.tag)) assert.ok(!p.note.includes(p.bestSan), `${p.san}: the note gives away ${p.bestSan}`);
+
+// A skewer: walking into it is the slip. The king move after the check is not to blame for the rook, and the coach knows it.
+const sk = await run('[SetUp "1"]\n[FEN "r7/5pkp/6p1/8/7R/4K3/5PPP/8 w - - 0 1"]\n\n1. Ke4 Ra4+ 2. Kd3 Rxh4 *', 'w');
+show(sk);
+assert.match(at(sk, 0, 'Ke4').note, /skewer/); assert.match(at(sk, 0, 'Ke4').fix, /^Better was /);
+assert.match(at(sk, 2, 'Kd3').note, /rook on h4 was lost already, because you had to answer the check\. The real slip was one move earlier, with Ke4/);
+assert.doesNotMatch(at(sk, 2, 'Kd3').note, /hanging|leaves it/); assert.equal(at(sk, 2, 'Kd3').tag === 'hung', false);
 
 // Legal's mate gives up the queen by moving another piece; an even trade or a queen that was already hanging is no sacrifice.
 const lastOf = pgn => parseGame(pgn).moves.at(-1);

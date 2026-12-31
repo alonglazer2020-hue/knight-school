@@ -162,6 +162,8 @@ cg-board square.pen-green { background: rgb(172 206 89 / .8); } cg-board square.
 .review .say h2 { display: flex; align-items: center; gap: .55rem; font-size: 1.35rem; }
 .review .say h2 i { margin-left: auto; font-style: normal; font-size: 1.05rem; padding: .15rem .55rem; border-radius: 6px; border: 2px solid var(--ink); font-variant-numeric: tabular-nums; } .review .say h2 i.w, .num.w { background: #fff; color: var(--ink); } .review .say h2 i.b, .num.b { background: #403D39; color: #fff; }
 .review .say { min-height: 9rem; }
+.say .fix { display: flex; gap: .55rem; align-items: flex-start; margin-top: .55rem; font-weight: 700; } .say .fix .grade { margin-top: .05em; width: 1.35em; height: 1.35em; }
+@media (max-width: 860px) { .review .acts .go { order: -1; flex-basis: 100%; } .review .say { min-height: 0; padding: .8rem 1rem; } .review .say p { font-size: 1rem; line-height: 1.4; } .review .panel { gap: .6rem; } }
 .review .acts button { padding-inline: 1rem; } .review .acts .go { flex: 1 1 7rem; }
 .review .acts::after { content: ""; flex-basis: 100%; order: 1; } .review .acts .step { order: 2; } .acts button:disabled { opacity: .45; cursor: default; }
 .review .acts .step { flex: 1 1 20%; justify-content: center; min-height: 42px; padding: .3rem; } .acts .i { width: 1.3em; height: 1.3em; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }

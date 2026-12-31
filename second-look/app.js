@@ -1,6 +1,6 @@
 // Second Look: pages, chess.com syncing and studying new games in the background.
 import * as store from './store.js';
-import { record, totals, road, session, mark, openings, streak, DAY } from './study.js';
+import { VERSION, record, totals, road, session, mark, openings, streak, DAY } from './study.js';
 import { LINES, GROUPS, VIDEOS, FINISHES } from './lines.js';
 import { Board, eyes, lookAt, arrow, ring } from './board.js';
 import { run, esc, words } from './train.js';
@@ -35,7 +35,7 @@ function study() {
     store.set('stats', { rapid: s.chess_rapid?.last?.rating, blitz: s.chess_blitz?.last?.rating, bullet: s.chess_bullet?.last?.rating });
     const list = [];
     for (const a of archives.reverse()) { list.push(...(await api(a)).games); if (list.length >= FIRST) break; }
-    const have = store.get('games', {}), todo = list.filter(g => g.rules === 'chess' && g.pgn).sort((a, b) => b.end_time - a.end_time).slice(0, FIRST).filter(g => !have[g.url]);
+    const have = store.get('games', {}), todo = list.filter(g => g.rules === 'chess' && g.pgn).sort((a, b) => b.end_time - a.end_time).filter((g, i) => (have[g.url] ? have[g.url].v !== VERSION : i < FIRST));
     sync.todo = todo.length; sync.done = 0;
     book ??= await (await fetch('vendor/openings.json')).json();
     for (const g of todo) {

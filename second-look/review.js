@@ -10,7 +10,7 @@ import { icon } from '../js/icons.js';
 const SLIP = ['mistake', 'miss', 'blunder'], KEY = ['brilliant', 'great', ...SLIP];
 const VERDICT = { brilliant: 'is brilliant', great: 'is a great move', tricky: 'is tricky', best: 'is best', excellent: 'is excellent', good: 'is good', book: 'is a book move', forced: 'is forced', inaccuracy: 'is an inaccuracy', mistake: 'is a mistake', miss: 'is a miss', blunder: 'is a blunder' };
 // What the Show button plays: [its name, how many moves of the line, whose idea it is]
-const SHOW = { hung: ['Show lost piece', 1, 'red'], 'allowed-fork': ['Show fork', 3, 'red'], 'allowed-tactic': ['Show why', 4, 'red'], 'allowed-mate': ['Show checkmate', 9, 'red'], positional: ['Show idea', 2, 'red'],
+const SHOW = { hung: ['Show lost piece', 1, 'red'], 'allowed-fork': ['Show fork', 3, 'red'], 'allowed-tactic': ['Show why', 4, 'red'], 'already-lost': ['Show why', 3, 'red'], 'allowed-mate': ['Show checkmate', 9, 'red'], positional: ['Show idea', 2, 'red'],
   'missed-mate': ['Show checkmate', 9, 'green'], 'missed-fork': ['Show fork', 3, 'green'], 'missed-win': ['Show miss', 3, 'green'] };
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const score = (l, sign = true) => (l.mate != null ? `${sign && l.mate < 0 ? '-' : ''}M${Math.abs(l.mate)}` : Math.abs(l.cp) >= 9000 ? (l.cp > 0 ? '1-0' : '0-1') : `${sign ? (l.cp < 0 ? '-' : '+') : ''}${(Math.abs(l.cp) / 100).toFixed(sign ? 2 : 1)}`);
@@ -43,7 +43,6 @@ export async function review(view, g, pgn, { onLeave, onSeen, fix, back, book })
   const lastBook = P.reduce((k, p, i) => (p.cls === 'book' ? i : k), -1);
   const key = P.map((p, i) => i).filter(i => (i === lastBook && i > 0) || (P[i].color === g.c ? KEY : ['brilliant', 'great', 'blunder']).includes(P[i].cls));
   const mine = p => p?.color === g.c, notBest = p => p?.best && p.uci !== p.best && !['book', 'forced'].includes(p.cls);
-  const seen = new Set(); // your slips whose better move you already looked at: its arrow stays hidden until then
 
   // ---- the graph (White's side is light, like the bar) and the move list; both jump to a move ----
   let i = -1, jump = null;
@@ -77,19 +76,20 @@ export async function review(view, g, pgn, { onLeave, onSeen, fix, back, book })
     top.innerHTML = strip(g.c === 'w' ? 'b' : 'w'); bot.innerHTML = strip(g.c);
     S.q('.moves .on')?.classList.remove('on'); const cell = S.q(`.moves [data-i="${i}"]`); if (cell) { cell.classList.add('on'); const box = S.q('.moves'); box.scrollTop = cell.offsetTop - box.offsetTop - box.clientHeight / 2 + cell.offsetHeight / 2; }
     if (!p) return b.marks([]);
-    const slip = mine(p) && SLIP.includes(p.cls), better = mine(p) && notBest(p) && p.cls !== 'excellent' && (!slip || seen.has(i));
+    const slip = mine(p) && SLIP.includes(p.cls), better = mine(p) && notBest(p) && p.cls !== 'excellent';
     b.marks([badge(m.to, p.cls), ...(slip && /^(hung|allowed)/.test(p.tag) && p.line[0] ? danger(m.after, p.line[0]) : []), ...(better ? [arrow(p.best, 'green')] : [])]); S.look(m.to);
   };
-  const lines = k => { // what the coach says at move k: [headline, text]
+  const lines = k => { // what the coach says at move k: [headline, text, better move]
     const p = P[k], t = clk[k]?.took;
     return [`${p.san} ${VERDICT[p.cls]}.`, k === lastBook && R.opening ? `That’s the ${R.opening.slice(4)}. The known opening moves end here.`
-      : `${words(p.note)}${mine(p) && SLIP.includes(p.cls) && t != null && t < 5 ? ` You took ${Math.max(1, Math.round(t))} second${Math.round(t) > 1 ? 's' : ''}.` : ''}`];
+      : `${words(p.note)}${mine(p) && SLIP.includes(p.cls) && t != null && t < 5 ? ` You took ${Math.max(1, Math.round(t))} second${Math.round(t) > 1 ? 's' : ''}.` : ''}`, mine(p) && p.fix && p.cls !== 'good' ? words(p.fix) : ''].filter(Boolean); // always say the better move
   };
   const bubble = (cls, title, l) => { S.q('.say h2').innerHTML = `${gradeIcon(cls)}<span>${esc(title.replace(/\.$/, ''))}</span><i class="${winPct(l) >= 50 ? 'w' : 'b'}">${score(l)}</i>`; };
   const talk = (quiet = false) => {
     const p = P[i]; if (!p) return S.say('The start.', 'Press Next for the first key move.', '', { quiet: true });
-    const [head, text] = lines(i), bad = SLIP.includes(p.cls);
+    const [head, note, fix] = lines(i), text = [note, fix].filter(Boolean).join(' '), bad = SLIP.includes(p.cls);
     S.say(head, text, bad ? (mine(p) ? 'wide' : 'happy') : p.cls === 'inaccuracy' ? '' : 'happy', { quiet }); bubble(p.cls, head, ev[i + 1].lines[0]);
+    if (fix) S.q('.say p').innerHTML = `${esc(note)}<span class="fix">${gradeIcon('best')}<span>${esc(fix)}</span></span>`;
     if (!quiet && mine(p)) { if (p.cls === 'blunder') snd('no'); else if (['brilliant', 'great'].includes(p.cls)) snd('yes'); }
   };
   const goTo = async j => { // play the moves in between, so nothing teleports
@@ -99,7 +99,7 @@ export async function review(view, g, pgn, { onLeave, onSeen, fix, back, book })
   };
   const showOf = p => { // the line behind the coach's words
     if (!p || p.cls === 'book') return null;
-    const [label, n, brush] = SHOW[p.tag] ?? ['Show follow-up', 3, 'orange'], from = brush === 'green' ? i : i + 1, pv = ev[from].lines[0]?.pv ?? [];
+    const [name, max, brush] = SHOW[p.tag] ?? ['Show follow-up', 3, 'orange'], n = p.n ?? max, label = /skewer/.test(p.note) ? 'Show skewer' : name, from = brush === 'green' ? i : i + 1, pv = ev[from].lines[0]?.pv ?? [];
     return pv.length > (p.tag ? 0 : 1) ? { label, brush, fen: game.fens[from], pv: pv.slice(0, n) } : null;
   };
   const show = async s => {
@@ -127,7 +127,7 @@ export async function review(view, g, pgn, { onLeave, onSeen, fix, back, book })
       const nk = key.find(k => k > i), p = P[i], s = showOf(p);
       if (nk != null) prepare(lines(nk).join(' '));
       if (first === 'go') talk(true);
-      const a = first ?? await pick([...(s ? [[s.label, 'show']] : []), ...(notBest(p) ? [['Best', 'best']] : []), ...(mine(p) && [...SLIP, 'inaccuracy'].includes(p.cls) && p.best ? [['Retry', 'retry']] : []),
+      const a = first ?? await pick([...(s ? [[s.label, 'show']] : []), ...(notBest(p) ? [['Best move', 'best']] : []), ...(mine(p) && [...SLIP, 'inaccuracy'].includes(p.cls) && p.best ? [['Retry', 'retry']] : []),
         [nk != null ? 'Next' : i < last ? 'To the end' : 'Finish', 'next', 'go'], ...nav]);
       if (!S.alive) return; first = null;
       if (a === 'report') continue review;
@@ -137,10 +137,11 @@ export async function review(view, g, pgn, { onLeave, onSeen, fix, back, book })
       else if (a === 'prev') { if (i >= 0) { i--; draw(); talk(true); } }
       else if (a === 'step') { if (i < last) { i++; draw(); snd(game.moves[i].captured ? 'capture' : 'move'); talk(true); } }
       else if (a === 'show') { await show(s); if (!S.alive) return; busy(false); const r = await pick([['Back to the game', 'back', 'go']]); if (!S.alive) return; if (r === 'report') continue review; if (typeof r === 'number') i = r; draw(); if (typeof r === 'number') talk(true); }
-      else if (a === 'retry') { busy(true); bar(ev[i].lines[0]); await find(S, { fen: game.fens[i], best: p.best, ask: 'What was better here?', u: g.u, done: words(p.fix) }); if (!S.alive) return; seen.add(i); draw(); first = 'next'; }
+      else if (a === 'retry') { busy(true); bar(ev[i].lines[0]); await find(S, { fen: game.fens[i], best: p.best, ask: 'What was better here?', u: g.u, done: words(p.fix) }); if (!S.alive) return; draw(); first = 'next'; }
       else if (a === 'best') {
-        seen.add(i); S.clear(); bar(ev[i].lines[0]); b.load(game.fens[i], { view: g.c, free: false }); b.marks([arrow(p.best, 'green')]); await wait(700); if (!S.alive) return;
+        S.clear(); bar(ev[i].lines[0]); b.load(game.fens[i], { view: g.c, free: false }); b.marks([arrow(p.best, 'green')]); await wait(700); if (!S.alive) return;
         b.play(p.best); b.marks([badge(p.best.slice(2, 4), 'best')]); S.look(p.best.slice(2, 4)); S.say(`${p.bestSan} is best.`, words((p.fix ?? '').replace(/^Better was [^:.]*[:.]\s*/, '')), ''); bubble('best', `${p.bestSan} is best`, ev[i].lines[0]);
+        if (/gets ready|few moves/.test(p.fix)) for (const u of ev[i].lines[0].pv.slice(1, /few moves/.test(p.fix) ? 5 : 3)) { await wait(1100); if (!S.alive) return; b.play(u); b.marks([arrow(u, 'green')]); S.look(u.slice(2, 4)); } // the reason comes two moves later
         const r = await pick([['Back to the game', 'back', 'go']]); if (!S.alive) return; if (r === 'report') continue review; if (typeof r === 'number') i = r; draw(); talk(true);
       } else if (a === 'next') {
         if (nk != null) { await goTo(nk); if (!S.alive) return; talk(); }

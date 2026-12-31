@@ -17,10 +17,11 @@ function seconds(pgn, color, control) {
 const median = a => (a.length ? [...a].sort((x, y) => x - y)[a.length >> 1] : null);
 
 // g = a chess.com game, me = username in lower case, game = parseGame(pgn), R = buildReview(...)
+export const VERSION = 2; // raise it when the coach's judgement changes: games on the device are studied again
 export function record(g, me, game, R) {
   const c = g.white.username.toLowerCase() === me ? 'w' : 'b', mine = c === 'w' ? g.white : g.black, opp = c === 'w' ? g.black : g.white;
   const id = g.url.split('/').pop(), out = {
-    u: g.url, t: g.end_time * 1000, tc: g.time_class, c, r: mine.result === 'win' ? 'W' : DRAW.includes(mine.result) ? 'D' : 'L',
+    v: VERSION, u: g.url, t: g.end_time * 1000, tc: g.time_class, c, r: mine.result === 'win' ? 'W' : DRAW.includes(mine.result) ? 'D' : 'L',
     how: mine.result === 'win' ? opp.result : mine.result, me: mine.rating, opp: opp.username, oppR: opp.rating,
     n: Math.ceil(game.moves.length / 2), sans: game.moves.slice(0, 5).map(m => m.san.replace(/[+#]/, '')).join(' '),
     hung: 0, m1: 0, m1f: 0, free: 0, tac: 0, top: 0, s: g.time_class === 'daily' ? null : median(seconds(g.pgn, c, g.time_control)), pos: [],
