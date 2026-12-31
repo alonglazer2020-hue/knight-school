@@ -5,6 +5,7 @@ import { mood } from './board.js';
 const API = 'https://generativelanguage.googleapis.com/v1beta/models';
 const MODELS = ['gemini-flash-latest', 'gemini-2.5-flash', 'gemini-flash-lite-latest', 'gemini-2.5-flash-lite']; // shortcut: update if Google renames them all
 const key = () => store.get('key', null) ?? store.old('aiKey');
+export const hasKey = () => !!key();
 
 async function gemini(system, chat) {
   let last = '';

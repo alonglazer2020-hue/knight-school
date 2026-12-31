@@ -5,7 +5,7 @@ import { LINES, GROUPS, VIDEOS, FINISHES } from './lines.js';
 import { Board, eyes, lookAt, arrow, ring } from './board.js';
 import { run, esc } from './train.js';
 import { play } from './play.js';
-import { askView } from './ask.js';
+import { askView, hasKey } from './ask.js';
 import { parseGame, evaluateGame, buildReview } from '../js/analysis.js';
 import { analyseMany } from '../js/engine.js';
 import { Chess } from '../vendor/chess.js';
@@ -25,8 +25,9 @@ const sync = { state: '', done: 0, todo: 0 };
 let busy = null, book = null;
 const api = async p => { const r = await fetch(p.startsWith('http') ? p : `https://api.chess.com/pub/player/${encodeURIComponent(user())}${p}`); if (!r.ok) throw Object.assign(new Error(r.status), { status: r.status }); return r.json(); };
 function study() {
-  return busy ??= (async () => {
-    const me = user().toLowerCase();
+  if (busy) return busy;
+  const me = user().toLowerCase();
+  return busy = (async () => {
     sync.state = 'Looking for new games'; paint();
     const [s, { archives }] = await Promise.all([api('/stats'), api('/games/archives')]);
     store.set('stats', { rapid: s.chess_rapid?.last?.rating, blitz: s.chess_blitz?.last?.rating, bullet: s.chess_bullet?.last?.rating });
@@ -45,7 +46,7 @@ function study() {
       sync.done++; if ((sync.done === 5 || sync.done % 10 === 0) && isHome()) today();
     }
     sync.state = ''; store.set('at', Date.now()); if (todo.length && isHome()) today();
-  })().catch(e => { sync.state = e.status === 404 ? 'chess.com doesn’t know that name' : 'Couldn’t reach chess.com. I’ll try again next time.'; }).finally(() => { busy = null; paint(); });
+  })().catch(e => { sync.state = e.status === 404 ? 'chess.com doesn’t know that name' : /engine/.test(e.message) ? e.message : 'Couldn’t reach chess.com. I’ll try again next time.'; }).finally(() => { busy = null; if (user() && user().toLowerCase() !== me) study(); else paint(); }); // name changed meanwhile: start over with the new one
 }
 const isHome = () => ['', '#today'].includes(location.hash);
 
@@ -146,8 +147,9 @@ function gamesPage() {
 }
 function me() {
   view.innerHTML = `<section class="games me"><h1>Settings</h1><p>Studying the chess.com games of <b>${esc(user())}</b>. ${games().length} games studied on this device. Your training progress is saved on this device only.</p>
-    <div class="row"><button class="snd">Sound: ${store.get('sound', true) ? 'on' : 'off'}</button><button class="out">Use another username</button></div></section>`;
+    <div class="row"><button class="snd">Sound: ${store.get('sound', true) ? 'on' : 'off'}</button>${hasKey() ? '<button class="key">Change AI key</button>' : ''}<button class="out">Use another username</button></div></section>`;
   view.querySelector('.snd').onclick = () => { store.set('sound', !store.get('sound', true)); me(); };
+  view.querySelector('.key')?.addEventListener('click', () => { store.set('key', ''); go('ask'); }); // '' also hides Knight School's key
   let sure = false; view.querySelector('.out').onclick = e => { if (!sure) { sure = true; e.target.textContent = 'This clears your progress here. Sure?'; return; } for (const k of ['user', 'games', 'prog', 'days', 'stats', 'chat', 'at', 'pick']) store.del(k); go('today'); };
 }
 function facts() { // what the AI is told
